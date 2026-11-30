@@ -1,5 +1,5 @@
 import { render, screen } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { CitationOut, ParagraphOut } from '../api/types'
 import { AnswerView } from './AnswerView'
 
@@ -18,6 +18,20 @@ const paragraphs: ParagraphOut[] = [
 ]
 
 describe('AnswerView', () => {
+  it('names the question a follow-up continues', () => {
+    render(<AnswerView question="Green?" paragraphs={paragraphs} citations={[citation]} label="supported" followsUp="Oolong?" />)
+    expect(screen.getByText('Follow-up to: Oolong?')).toBeInTheDocument()
+  })
+
+  it('offers Follow up only when asked to', () => {
+    const onFollowUp = vi.fn()
+    const { rerender } = render(<AnswerView question="Q?" paragraphs={paragraphs} citations={[]} label="supported" />)
+    expect(screen.queryByRole('button', { name: 'Follow up' })).not.toBeInTheDocument()
+    rerender(<AnswerView question="Q?" paragraphs={paragraphs} citations={[]} label="supported" onFollowUp={onFollowUp} />)
+    screen.getByRole('button', { name: 'Follow up' }).click()
+    expect(onFollowUp).toHaveBeenCalledTimes(1)
+  })
+
   it('marks unsupported paragraphs', () => {
     render(<AnswerView question="How?" paragraphs={paragraphs} citations={[citation]} label="partially_supported" />)
     const unsupported = screen.getByText(/It is very fast\./).closest('p')!

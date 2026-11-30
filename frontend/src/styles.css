@@ -321,3 +321,47 @@ table.documents th {
     grid-template-columns: 1fr;
   }
 }
+
+/* Follow-ups */
+.follows-up {
+  margin: 0 0 0.25rem;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.follow-up-button {
+  margin-top: 1rem;
+}
+
+.follow-up-chip {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0.25rem 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-size: 0.9rem;
+  width: fit-content;
+  max-width: 100%;
+}
+
+.follow-up-chip span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.follow-up-chip button {
+  padding: 0 0.4rem;
+  line-height: 1.2;
+}
+
+.history button.follow-up {
+  padding-left: 1.5rem;
+}
+
+.history button.follow-up .history-question::before {
+  content: '↳ ';
+  color: var(--muted);
+}

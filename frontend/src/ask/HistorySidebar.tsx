@@ -55,6 +55,13 @@ export function HistorySidebar({ refreshKey, selectedId, onSelect }: Props) {
           <li key={q.id}>
             <button
               type="button"
+              className={q.follow_up_of ? 'follow-up' : undefined}
+              // The indent that marks a follow-up is not read out, so the label says it.
+              aria-label={
+                q.follow_up_of
+                  ? `Follow-up: ${q.question}, ${labelText(q.label)}, ${new Date(q.created_at).toLocaleString()}`
+                  : undefined
+              }
               aria-current={q.id === selectedId ? 'true' : undefined}
               onClick={() => onSelect(q.id)}
             >

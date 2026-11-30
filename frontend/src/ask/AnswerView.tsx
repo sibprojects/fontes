@@ -6,12 +6,17 @@ type Props = {
   paragraphs: ParagraphOut[]
   citations: CitationOut[]
   label: Label
+  /** The question this answer follows up on, when known. */
+  followsUp?: string | null
+  /** Shows a Follow up button that calls this. */
+  onFollowUp?: () => void
 }
 
 /** A verified answer: the label, each paragraph (unsupported ones highlighted), then the sources. */
-export function AnswerView({ question, paragraphs, citations, label }: Props) {
+export function AnswerView({ question, paragraphs, citations, label, followsUp, onFollowUp }: Props) {
   return (
     <article className="answer">
+      {followsUp && <p className="follows-up">Follow-up to: {followsUp}</p>}
       <h2 className="question">{question}</h2>
       <span className={`label label-${label}`}>{labelText(label)}</span>
       {paragraphs.map((paragraph, i) => {
@@ -46,6 +51,11 @@ export function AnswerView({ question, paragraphs, citations, label }: Props) {
             ))}
           </ul>
         </>
+      )}
+      {onFollowUp && (
+        <button type="button" className="follow-up-button" onClick={onFollowUp}>
+          Follow up
+        </button>
       )}
     </article>
   )

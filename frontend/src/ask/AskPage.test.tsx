@@ -65,7 +65,7 @@ describe('AskPage', () => {
     const onAnswered = vi.fn()
     render(<AskPage onAnswered={onAnswered} />)
     await askQuestion()
-    expect(ask).toHaveBeenCalledWith('How do I run it?', expect.any(AbortSignal))
+    expect(ask).toHaveBeenCalledWith('How do I run it?', expect.any(AbortSignal), undefined)
     expect(await screen.findByText('verifying…')).toBeInTheDocument()
     expect(screen.getByText('Run it [1].')).toBeInTheDocument()
 
@@ -148,7 +148,7 @@ describe('AskPage', () => {
     const user = userEvent.setup()
     await user.type(screen.getByLabelText('Question'), 'How?')
     await user.keyboard('{Control>}{Enter}{/Control}')
-    expect(ask).toHaveBeenCalledWith('How?', expect.any(AbortSignal))
+    expect(ask).toHaveBeenCalledWith('How?', expect.any(AbortSignal), undefined)
   })
 
   it('aborts the stream on unmount', async () => {
@@ -186,5 +186,77 @@ describe('AskPage', () => {
     render(<AskPage onAsk={onAsk} />)
     await askQuestion()
     expect(onAsk).toHaveBeenCalledTimes(1)
+  })
+
+  describe('follow-ups', () => {
+    const followVerdict: Verdict = { ...verdict, question_id: 'q2' }
+
+    it('Follow up shows a chip, focuses the question and sends the id', async () => {
+      vi.mocked(ask)
+        .mockImplementationOnce(events({ type: 'verdict', verdict }))
+        .mockImplementationOnce(events({ type: 'verdict', verdict: followVerdict }))
+      render(<AskPage />)
+      const user = await askQuestion('Oolong?')
+      await user.click(await screen.findByRole('button', { name: 'Follow up' }))
+      expect(screen.getByText('Following up on: Oolong?')).toBeInTheDocument()
+      const box = screen.getByLabelText<HTMLTextAreaElement>('Question')
+      expect(box).toHaveFocus()
+      // Selected, so typing the follow-up replaces the old question.
+      expect([box.selectionStart, box.selectionEnd]).toEqual([0, 'Oolong?'.length])
+
+      await user.clear(screen.getByLabelText('Question'))
+      await user.type(screen.getByLabelText('Question'), 'And green?')
+      await user.click(screen.getByRole('button', { name: 'Ask' }))
+      expect(ask).toHaveBeenLastCalledWith('And green?', expect.any(AbortSignal), 'q1')
+      expect(await screen.findByText('Follow-up to: Oolong?')).toBeInTheDocument()
+      // Answered: the chip is gone, and the new answer can be followed up in turn.
+      expect(screen.queryByText(/Following up on:/)).not.toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Follow up' })).toBeInTheDocument()
+    })
+
+    it('the chip can be cancelled', async () => {
+      vi.mocked(ask).mockImplementation(events({ type: 'verdict', verdict }))
+      render(<AskPage />)
+      const user = await askQuestion('Oolong?')
+      await user.click(await screen.findByRole('button', { name: 'Follow up' }))
+      await user.click(screen.getByRole('button', { name: 'Cancel follow-up' }))
+      expect(screen.queryByText(/Following up on:/)).not.toBeInTheDocument()
+      await user.click(screen.getByRole('button', { name: 'Ask' }))
+      expect(ask).toHaveBeenLastCalledWith('Oolong?', expect.any(AbortSignal), undefined)
+    })
+
+    it('a follow-up to a history answer uses its id', async () => {
+      vi.mocked(getQuestion).mockResolvedValue(stored)
+      vi.mocked(ask).mockImplementation(events({ type: 'verdict', verdict: followVerdict }))
+      render(<AskPage historyId="q9" />)
+      const user = userEvent.setup()
+      await user.click(await screen.findByRole('button', { name: 'Follow up' }))
+      expect(screen.getByText('Following up on: What did I ask before?')).toBeInTheDocument()
+      await user.type(screen.getByLabelText('Question'), 'Why?')
+      await user.click(screen.getByRole('button', { name: 'Ask' }))
+      expect(ask).toHaveBeenLastCalledWith('Why?', expect.any(AbortSignal), 'q9')
+    })
+
+    it('a history follow-up shows the question it follows', async () => {
+      const parent: AnswerOut = { ...stored, id: 'q8', question: 'Oolong?' }
+      vi.mocked(getQuestion).mockImplementation(async (id) =>
+        id === 'q9' ? { ...stored, follow_up_of: 'q8' } : parent,
+      )
+      render(<AskPage historyId="q9" />)
+      expect(await screen.findByText('Follow-up to: Oolong?')).toBeInTheDocument()
+      expect(getQuestion).toHaveBeenCalledWith('q8')
+    })
+
+    it('a history follow-up whose parent is gone shows no link', async () => {
+      vi.mocked(getQuestion).mockImplementation(async (id) => {
+        if (id === 'q9') return { ...stored, follow_up_of: 'q8' }
+        throw new ApiError(404, 'Question not found')
+      })
+      render(<AskPage historyId="q9" />)
+      await screen.findByText('What did I ask before?')
+      await vi.waitFor(() => expect(getQuestion).toHaveBeenCalledWith('q8'))
+      expect(screen.queryByText(/Follow-up to:/)).not.toBeInTheDocument()
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    })
   })
 })

@@ -91,6 +91,16 @@ describe('ask', () => {
     )
   })
 
+  it('ask sends follow_up_of only when set', async () => {
+    const verdict = { question_id: 'q2', label: 'supported', paragraphs: [], citations: [] }
+    const fetchMock = vi.fn(async () => streamResponse(`event: verdict\ndata: ${JSON.stringify(verdict)}\n\n`))
+    vi.stubGlobal('fetch', fetchMock)
+    await collect(ask('q', undefined, 'id1'))
+    await collect(ask('q', undefined, null))
+    const bodies = fetchMock.mock.calls.map((call) => (call as unknown as [string, RequestInit])[1].body)
+    expect(bodies).toEqual([JSON.stringify({ question: 'q', follow_up_of: 'id1' }), JSON.stringify({ question: 'q' })])
+  })
+
   it('ask passes an error event through', async () => {
     vi.stubGlobal('fetch', async () => streamResponse('event: error\ndata: {"detail": "Cannot reach Ollama"}\n\n'))
     expect(await collect(ask('How?'))).toEqual([{ type: 'error', detail: 'Cannot reach Ollama' }])

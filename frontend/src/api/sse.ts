@@ -67,9 +67,15 @@ async function* bodyChunks(body: ReadableStream<Uint8Array>): AsyncGenerator<Uin
 /**
  * Asks a question and yields the answer as it streams. A rejected question (for example 422)
  * throws ApiError before anything is yielded. The stream always ends with a verdict or an error.
+ * `followUpOf` makes it a follow-up to that stored question.
  */
-export async function* ask(question: string, signal?: AbortSignal): AsyncGenerator<AskEvent> {
-  const response = await ensureOk(await fetch('/api/ask', { ...postJson({ question }), signal }))
+export async function* ask(
+  question: string,
+  signal?: AbortSignal,
+  followUpOf?: string | null,
+): AsyncGenerator<AskEvent> {
+  const body = followUpOf ? { question, follow_up_of: followUpOf } : { question }
+  const response = await ensureOk(await fetch('/api/ask', { ...postJson(body), signal }))
   if (!response.body) {
     yield { type: 'error', detail: CLOSED_EARLY }
     return

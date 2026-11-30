@@ -12,7 +12,8 @@ const MAX_CHARS = 2000
 type View =
   | { kind: 'idle' }
   | { kind: 'streaming'; question: string; text: string }
-  | { kind: 'answered'; question: string; verdict: Verdict }
+  // followsUp: the question this answer follows up on, when known.
+  | { kind: 'answered'; question: string; verdict: Verdict; followsUp?: string | null }
   | { kind: 'failed'; question: string; detail: string }
 
 type Props = {
@@ -28,7 +29,10 @@ type Props = {
 export function AskPage({ historyId = null, historyLoad = 0, onAsk, onAnswered }: Props) {
   const [question, setQuestion] = useState('')
   const [view, setView] = useState<View>({ kind: 'idle' })
+  // The stored question the next one follows up on, shown as a chip above the box.
+  const [followUp, setFollowUp] = useState<{ id: string; question: string } | null>(null)
   const controller = useRef<AbortController | null>(null)
+  const box = useRef<HTMLTextAreaElement | null>(null)
 
   // Leaving the page stops the answer; the API then stores nothing.
   useEffect(() => () => controller.current?.abort(), [])
@@ -39,8 +43,8 @@ export function AskPage({ historyId = null, historyLoad = 0, onAsk, onAnswered }
     controller.current?.abort()
     let current = true
     getQuestion(historyId).then(
-      (answer) =>
-        current &&
+      (answer) => {
+        if (!current) return
         setView({
           kind: 'answered',
           question: answer.question,
@@ -50,7 +54,20 @@ export function AskPage({ historyId = null, historyLoad = 0, onAsk, onAnswered }
             paragraphs: answer.paragraphs,
             citations: answer.citations,
           },
-        }),
+        })
+        if (!answer.follow_up_of) return
+        // Only a nicety: if the earlier question is gone, the answer shows without the link.
+        getQuestion(answer.follow_up_of).then(
+          (parent) =>
+            current &&
+            setView((v) =>
+              v.kind === 'answered' && v.verdict.question_id === answer.id
+                ? { ...v, followsUp: parent.question }
+                : v,
+            ),
+          () => {},
+        )
+      },
       (e: unknown) => current && setView({ kind: 'failed', question: '', detail: errorText(e) }),
     )
     return () => {
@@ -65,14 +82,17 @@ export function AskPage({ historyId = null, historyLoad = 0, onAsk, onAnswered }
     if (!asked || streaming) return
     const current = new AbortController()
     controller.current = current
+    const parent = followUp
     onAsk?.()
     setView({ kind: 'streaming', question: asked, text: '' })
     try {
-      for await (const event of ask(asked, current.signal)) {
+      for await (const event of ask(asked, current.signal, parent?.id)) {
         if (event.type === 'token') {
           setView((v) => (v.kind === 'streaming' ? { ...v, text: v.text + event.text } : v))
         } else if (event.type === 'verdict') {
-          setView({ kind: 'answered', question: asked, verdict: event.verdict })
+          setView({ kind: 'answered', question: asked, verdict: event.verdict, followsUp: parent?.question })
+          // Kept on a failure, so the same follow-up can be asked again.
+          if (parent) setFollowUp((f) => (f === parent ? null : f))
           onAnswered?.(event.verdict.question_id)
         } else {
           setView({ kind: 'failed', question: asked, detail: event.detail })
@@ -88,6 +108,13 @@ export function AskPage({ historyId = null, historyLoad = 0, onAsk, onAnswered }
     void submit()
   }
 
+  function startFollowUp(id: string, asked: string) {
+    setFollowUp({ id, question: asked })
+    // Focused and selected: typing the follow-up replaces the question still in the box.
+    box.current?.focus()
+    box.current?.select()
+  }
+
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
     if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
       event.preventDefault()
@@ -99,7 +126,16 @@ export function AskPage({ historyId = null, historyLoad = 0, onAsk, onAnswered }
     <section className="ask">
       <form onSubmit={onSubmit} className="ask-form">
         <label htmlFor="question">Question</label>
+        {followUp && (
+          <p className="follow-up-chip">
+            <span>Following up on: {followUp.question}</span>
+            <button type="button" aria-label="Cancel follow-up" onClick={() => setFollowUp(null)}>
+              ×
+            </button>
+          </p>
+        )}
         <textarea
+          ref={box}
           id="question"
           rows={3}
           maxLength={MAX_CHARS}
@@ -129,6 +165,8 @@ export function AskPage({ historyId = null, historyLoad = 0, onAsk, onAnswered }
             paragraphs={view.verdict.paragraphs}
             citations={view.verdict.citations}
             label={view.verdict.label}
+            followsUp={view.followsUp}
+            onFollowUp={() => startFollowUp(view.verdict.question_id, view.question)}
           />
         )}
 

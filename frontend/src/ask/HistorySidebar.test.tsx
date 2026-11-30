@@ -22,6 +22,16 @@ beforeEach(() => {
 })
 
 describe('HistorySidebar', () => {
+  it('marks follow-ups', async () => {
+    list.mockResolvedValue([{ ...questions[0], follow_up_of: 'q1' }, questions[1]])
+    render(<HistorySidebar refreshKey={0} selectedId={null} onSelect={() => {}} />)
+    const [follow, plain] = await screen.findAllByRole('button')
+    expect(follow).toHaveClass('follow-up')
+    expect(follow.getAttribute('aria-label')).toMatch(/^Follow-up: Newest question\?/)
+    expect(plain).not.toHaveClass('follow-up')
+    expect(plain).not.toHaveAttribute('aria-label')
+  })
+
   it('lists questions newest first as given', async () => {
     list.mockResolvedValue(questions)
     render(<HistorySidebar refreshKey={0} selectedId={null} onSelect={() => {}} />)
