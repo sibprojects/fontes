@@ -1,6 +1,6 @@
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 
@@ -266,3 +266,41 @@ async def test_zero_turns_still_checks_the_parent() -> None:
     )
     with pytest.raises(QuestionNotFoundError):
         await world.service.earlier(uuid4())
+
+
+async def test_a_not_found_parent_is_still_an_earlier_turn() -> None:
+    world = World()
+    await world.add_ready()
+    parent = Answer(
+        **{**_stored("Oolong?", text=NOT_FOUND_TEXT).__dict__, "label": AnswerLabel.NOT_FOUND}
+    )
+    await world.questions.add(parent)
+    earlier = await world.service.earlier(parent.id)
+    assert earlier == [parent]
+    await _collect(world.service.ask("And green tea?", parent.id, earlier))
+    assert f"Q: Oolong?\nA: {NOT_FOUND_TEXT}" in world.llm.calls[0][1]
+
+
+async def test_a_cycle_costs_exactly_n_lookups(monkeypatch: pytest.MonkeyPatch) -> None:
+    world = World()
+    world.service = AskService(
+        world.embedder,
+        world.chunks,
+        world.llm,
+        world.questions,
+        top_k=6,
+        min_score=0.0,
+        follow_up_turns=5,
+    )
+    x = _stored("x?")
+    await world.questions.add(Answer(**{**x.__dict__, "follow_up_of": x.id}))
+    lookups: list[object] = []
+    real_get = world.questions.get
+
+    async def counting_get(question_id: UUID) -> Answer | None:
+        lookups.append(question_id)
+        return await real_get(question_id)
+
+    monkeypatch.setattr(world.questions, "get", counting_get)
+    assert len(await world.service.earlier(x.id)) == 5
+    assert len(lookups) == 5

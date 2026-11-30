@@ -23,6 +23,7 @@
    - **Not supported:** `.doc` (the old binary format), text boxes, footnotes, headers and footers, comments.
 2. **DOCX sections.**
    - A paragraph whose style id is `Title` or `Heading1`–`Heading9` (case-insensitive; also localised ids that end in a digit 1–9 and start with "heading" or "заголовок") starts a section.
+     *Corrected in the M10 fix pass:* Word localises the style ids (`1` in Russian Word, `berschrift1` in German), not the names. Headings are found by the style's name in `word/styles.xml` (`heading 1`, `Title`), following `basedOn`, or by an outline level 0–8; the English ids are still matched when there is no styles part.
    - A table becomes one line per row, with its cells joined by ` | `.
    - The location label is the section name, as for Markdown.
 3. **Follow-ups are explicit.** The user presses "Follow up" under an answer. Nothing guesses whether a new question continues the last one.

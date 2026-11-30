@@ -91,3 +91,8 @@ def test_readme_shows_the_follow_up_button() -> None:
     text = README.read_text(encoding="utf-8")
     section = text.split("## Frontend", 1)[1].split("\n## ", 1)[0]
     assert "- **Follow up:**" in section
+
+
+def test_readme_question_rows_list_follow_up_of() -> None:
+    text = README.read_text(encoding="utf-8")
+    assert '`[{"id", "question", "label", "follow_up_of", "created_at"}]`' in text

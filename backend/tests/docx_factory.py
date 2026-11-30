@@ -15,8 +15,9 @@ _CONTENT_TYPES = (
 )
 
 
-def make_docx(body_xml: str) -> bytes:
-    """A package whose `word/document.xml` holds `body_xml` inside `<w:body>`."""
+def make_docx(body_xml: str, styles_xml: str | None = None) -> bytes:
+    """A package whose `word/document.xml` holds `body_xml` inside `<w:body>`; with
+    `styles_xml` (see `style`), also a `word/styles.xml` holding those styles."""
     document = (
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
         f'<w:document xmlns:w="{W}"><w:body>{body_xml}</w:body></w:document>'
@@ -25,6 +26,30 @@ def make_docx(body_xml: str) -> bytes:
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as package:
         package.writestr("[Content_Types].xml", _CONTENT_TYPES)
         package.writestr("word/document.xml", document)
+        if styles_xml is not None:
+            package.writestr(
+                "word/styles.xml",
+                f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+                f'<w:styles xmlns:w="{W}">{styles_xml}</w:styles>',
+            )
+    return buffer.getvalue()
+
+
+def style(style_id: str, name: str, based_on: str | None = None, outline: int | None = None) -> str:
+    """One paragraph style, as Word writes it: the id may be localised, the name is not."""
+    parts = f'<w:name w:val="{name}"/>'
+    if based_on:
+        parts += f'<w:basedOn w:val="{based_on}"/>'
+    if outline is not None:
+        parts += f'<w:pPr><w:outlineLvl w:val="{outline}"/></w:pPr>'
+    return f'<w:style w:type="paragraph" w:styleId="{style_id}">{parts}</w:style>'
+
+
+def stored_zip(name: str, data: bytes) -> bytes:
+    """A zip with one uncompressed entry, so tests can patch its header bytes."""
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_STORED) as package:
+        package.writestr(name, data)
     return buffer.getvalue()
 
 

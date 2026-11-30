@@ -86,8 +86,8 @@ At phone width the history sits above the answer; picking an entry shows the sto
 | `GET` | `/documents/{id}/chunks` | The document's chunks in order: `[{"ordinal", "location", "text"}]` (empty until it is `ready`) |
 | `DELETE` | `/documents/{id}` | Delete a document, its stored file and its chunks |
 | `POST` | `/ask` | Ask a question: `{"question": "..."}`, or a follow-up: `{"question": "...", "follow_up_of": "<question id>"}`; the answer streams back as Server-Sent Events (see [Ask](#ask)) |
-| `GET` | `/questions` | The 50 latest questions, newest first: `[{"id", "question", "label", "created_at"}]` |
-| `GET` | `/questions/{id}` | One question with its full answer, paragraphs and citations |
+| `GET` | `/questions` | The 50 latest questions, newest first: `[{"id", "question", "label", "follow_up_of", "created_at"}]` |
+| `GET` | `/questions/{id}` | One question with its full answer, paragraphs, citations and `follow_up_of` |
 
 A new document is `201 Created`. Uploading the same content again, or adding the same URL, returns the existing document with `200 OK`. Errors come back as `{"detail": "..."}` with `400` (empty file), `413` (too large), `415` (unsupported type), `422` (invalid URL) or `404` (unknown id).
 
@@ -199,7 +199,7 @@ Processing means: extract the text, split it into chunks of up to about 1500 cha
 | Format | How a chunk is cited |
 |---|---|
 | PDF (`.pdf`) | page: `p. 4`, or `pp. 4–5` for a chunk that spans two pages |
-| Word (`.docx`) | the nearest heading above it (paragraphs styled Title or Heading 1–9); tables are read row by row, one line per row |
+| Word (`.docx`) | the nearest heading above it (paragraphs styled Title or Heading 1–9, in any language of Word, or styles based on them); tables are read row by row, one line per row; text boxes are not read |
 | Markdown (`.md`, `.markdown`) | the nearest heading above it |
 | HTML (`.html`, `.htm`) and web pages (by URL) | the nearest heading above it |
 
