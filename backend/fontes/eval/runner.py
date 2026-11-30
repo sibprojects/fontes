@@ -13,6 +13,7 @@ from fontes.eval.cases import Case
 from fontes.eval.scoring import CaseResult, Outcome, score
 
 NO_VERDICT = "the stream ended without a verdict"
+NO_EARLIER_ANSWER = "the case it follows has no answer"
 
 # What one /ask stream gave: answer, label, cited titles, error, and the stored question id.
 type _Streamed = tuple[str, str | None, tuple[str, ...], str | None, str | None]
@@ -70,17 +71,19 @@ class EvalClient:
         except httpx.TransportError as exc:
             raise StackError(f"cannot reach the API at {self._base_url}: {exc}") from exc
 
-    async def ask(self, question: str) -> tuple[Outcome, str | None, str | None]:
+    async def ask(
+        self, question: str, follow_up_of: str | None = None
+    ) -> tuple[Outcome, str | None, str | None]:
         """One question through `POST /ask`, plus the provider and model it was stored with."""
         started = time.monotonic()
         qid: str | None = None
         try:
-            answer, label, titles, error, qid = await self._stream(question)
+            answer, label, titles, error, qid = await self._stream(question, follow_up_of)
         except httpx.HTTPError as exc:
             answer, label, titles, error = "", None, (), f"{type(exc).__name__}: {exc}"
         except (ValueError, KeyError, TypeError) as exc:
             answer, label, titles, error = "", None, (), f"malformed event: {exc!r}"
-        outcome = Outcome(answer, label, titles, error, time.monotonic() - started)
+        outcome = Outcome(answer, label, titles, error, time.monotonic() - started, qid)
         provider, model = await self._stored(qid) if qid else (None, None)
         return outcome, provider, model
 
@@ -123,10 +126,13 @@ class EvalClient:
                 )
             await asyncio.sleep(self._poll_seconds)
 
-    async def _stream(self, question: str) -> _Streamed:
+    async def _stream(self, question: str, follow_up_of: str | None) -> _Streamed:
         """Reads the SSE answer up to its verdict or error event."""
+        body = {"question": question}
+        if follow_up_of is not None:
+            body["follow_up_of"] = follow_up_of
         async with self._http.stream(
-            "POST", "/ask", json={"question": question}, timeout=self._ask_timeout
+            "POST", "/ask", json=body, timeout=self._ask_timeout
         ) as response:
             if response.is_error:
                 await response.aread()
@@ -158,14 +164,22 @@ class EvalClient:
 async def run(
     cases: list[Case], client: EvalClient
 ) -> tuple[list[CaseResult], str | None, str | None]:
-    """Asks the cases one at a time, in file order. Provider and model: the first pair seen."""
+    """Asks the cases one at a time, in file order. Provider and model: the first pair seen.
+
+    A case with `after` is asked as a follow-up to that case's stored answer."""
     results: list[CaseResult] = []
     provider: str | None = None
     model: str | None = None
+    stored: dict[str, str | None] = {}
     for case in cases:
-        outcome, p, m = await client.ask(case.question)
-        if provider is None and p is not None:
-            provider, model = p, m
+        follow_up_of = stored.get(case.after) if case.after else None
+        if case.after and follow_up_of is None:
+            outcome = Outcome("", None, (), NO_EARLIER_ANSWER, 0.0)
+        else:
+            outcome, p, m = await client.ask(case.question, follow_up_of)
+            if provider is None and p is not None:
+                provider, model = p, m
+        stored[case.id] = outcome.question_id
         results.append(score(case, outcome))
     return results, provider, model
 

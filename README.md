@@ -124,9 +124,9 @@ data: {"question_id": "…", "label": "supported", "paragraphs": [{"text": "Run 
 - **`verdict`** comes once, at the end. It holds the verified answer, which is what is stored in the history. Show this one.
 - **`error`** (`{"detail": "..."}`) replaces the verdict if anything fails mid-way, for example `Cannot reach Ollama at http://ollama:11434/: ...`. A failed question is not stored.
 
-A blank question, or one over 2000 characters, is rejected with `422` before any streaming, and so is a `follow_up_of` naming no stored question ("The earlier question was not found").
+A blank question, or one over 2000 characters, is rejected with `422` before any streaming, and so is a `follow_up_of` naming no stored question ("The earlier question was not found"). A request body over 64 KiB (more if `QUESTION_MAX_CHARS` is raised) is refused with `413` before it is read in full.
 
-**Follow-ups.** With `follow_up_of`, the earlier turns (that question and the one it followed up on, up to `ASK_FOLLOW_UP_TURNS`) are used twice. Their questions are embedded together with the new one, so "And for green tea?" still finds the kettle manual. And they go into the prompt as context, with their `[n]` markers removed and each answer cut to 1500 characters. The answer still has to cite the sources retrieved for this turn, so verification and `not_found` work as for any question. A request body over 64 KiB (more if `QUESTION_MAX_CHARS` is raised) is refused with `413` before it is read in full.
+**Follow-ups.** With `follow_up_of`, the earlier turns (that question and the one it followed up on, up to `ASK_FOLLOW_UP_TURNS`) are used twice. Their questions are embedded together with the new one, so "And for green tea?" still finds the kettle manual. And they go into the prompt as context, with their `[n]` markers removed and each answer cut to 1500 characters. The answer still has to cite the sources retrieved for this turn, so verification and `not_found` work as for any question.
 
 **How verification works.** The model is told to put a source marker such as `[1]` or `[2][3]` in every paragraph and list item. After the answer is complete, Fontes splits it into paragraphs (blank-line separated) and list items, and checks each marker:
 
@@ -183,6 +183,7 @@ The web UI in `frontend/` is a small React + TypeScript app built with Vite. It 
 
 - **Documents:** upload a file or add a URL, watch the status (`queued`, `processing…`, `retry 2/3`, `ready`, `failed` with the reason), delete a document. The list refreshes itself while anything is being ingested.
 - **Ask:** the answer streams in under a "verifying…" mark. When the verdict arrives it is replaced by the verified answer: the label, unsupported paragraphs highlighted, and the sources below; click a source to see the excerpt the model was given.
+- **Follow up:** the button under an answer makes the next question a follow-up to it, shown as a "Following up on: …" chip above the box (× cancels it). The answer then says which question it follows, and the history marks it with ↳. It works on answers opened from the history too.
 - **History:** a sidebar of past questions; click one to see its stored answer and sources.
 
 The app calls the API under `/api`. In Compose, nginx serves the build and proxies `/api/` to the `api` service with buffering off, so the answer streams token by token; in development, Vite does the same proxying. The browser sees one origin, so the API needs no CORS. `POST /ask` is read with `fetch` and a small SSE parser, because the browser's `EventSource` only does `GET`.
@@ -250,8 +251,9 @@ The vector dimension is fixed by the database migration (`vector(1024)` for `bge
 
 ## Answer quality
 
-`eval/cases.toml` holds 24 questions about the two fictional samples in `docs/samples/`:
-- 20 can be answered from them, in English and Russian; two are asked in the other language than their document;
+`eval/cases.toml` holds 26 questions about the two fictional samples in `docs/samples/`:
+- 22 can be answered from them, in English and Russian; two are asked in the other language than their document;
+- two of those are follow-ups ("And for green tea?" after the oolong question, «А до какого числа его платить?» after the fee question), asked with `follow_up_of` set to the stored answer of the case they follow. Each asks for a fact another case asks for standalone, so the two can be compared;
 - 4 are off-topic (the capital of France, borscht), and the right answer to them is "nothing found".
 
 The eval asks them through a running stack, the same way the web UI does:
@@ -272,20 +274,23 @@ Each answerable question is checked for:
 
 For an off-topic question, the check **not_found** passes when nothing was found. There is no second model judging the answers, so the scores are repeatable and free. The cost is that a correct answer worded differently from the expected fact counts as a miss.
 
-Baseline, 2026-11-20, `qwen2.5:7b` on Ollama with an RTX 3070 Ti and the default settings; two runs gave the same result:
+Baseline, 2026-11-30, `qwen2.5:7b` on Ollama with an RTX 3070 Ti and the default settings. The two runs did not give the same result:
 
-| check | passed |
-|---|---|
-| found | 20/20 |
-| cited | 19/20 |
-| supported | 20/20 |
-| facts | 18/20 |
-| language | 20/20 |
-| not_found | 4/4 |
+| check | run 1 | run 2 |
+|---|---|---|
+| found | 22/22 | 22/22 |
+| cited | 21/22 | 21/22 |
+| supported | 22/22 | 22/22 |
+| facts | 20/22 | 19/22 |
+| language | 22/22 | 22/22 |
+| not_found | 4/4 | 4/4 |
 
-22 of 24 passed; the median answer took 0.5 s. The two misses:
-- **`kettle-vinegar`.** The answer is right ("no, use citric acid") but leaves out the warranty, which is the fact the case expects.
-- **`garden-en`.** The English question does not reach the Russian document, which scores below `ASK_MIN_SCORE`. The model then says the sources have no answer but still writes `[1]`, so the refusal is labelled `supported`. Cross-language retrieval and refusals with a marker are the weak spots this set shows.
+24 and 23 of 26 passed; the median answer took 0.4 s. Both follow-ups passed in both runs, as did the standalone cases they compare with. The misses:
+- **`kettle-vinegar`**, both runs. The answer is right ("no, use citric acid") but leaves out the warranty, which is the fact the case expects.
+- **`garden-en`**, both runs. The English question does not reach the Russian document, which scores below `ASK_MIN_SCORE`. The model then says the sources have no answer but still writes `[1]`, so the refusal is labelled `supported`.
+- **`kettle-ru`**, run 2 only. The model gave 70 °C for oolong, the green-tea value from the same table, and cited the right source, so the answer was labelled `supported`. Verification checks that each paragraph cites a source the model was given, not that the source says what the paragraph claims.
+
+Cross-language retrieval, refusals with a marker and a wrong value from the right source are the weak spots this set shows.
 
 ## Development
 

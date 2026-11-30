@@ -62,6 +62,7 @@ async def _main(args: argparse.Namespace, cases: list[Case], started: datetime) 
         "results": [
             {
                 "id": r.case.id,
+                "after": r.case.after,
                 "passed": r.passed,
                 "checks": r.checks,
                 "label": r.outcome.label,

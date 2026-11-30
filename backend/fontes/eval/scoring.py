@@ -34,6 +34,8 @@ class Outcome:
     documents: tuple[str, ...]
     error: str | None
     seconds: float
+    # The stored question, for asking a follow-up to it; None when nothing was stored.
+    question_id: str | None = None
 
 
 @dataclass(frozen=True)

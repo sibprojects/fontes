@@ -4,7 +4,8 @@
 # A case with a `document` is answerable: the answer should cite that sample and contain
 # every `expect` entry (one of its `|` alternatives, compared case-insensitively, with the
 # spaces inside numbers ignored), in `language`. A case without a `document` is off-topic:
-# the right answer is `not_found`.
+# the right answer is `not_found`. A case with `after` is asked as a follow-up to that
+# earlier case's answer, the way the UI's Follow up button asks it.
 
 # --- lumen-kettle.md ---
 
@@ -13,6 +14,15 @@ id = "kettle-oolong"
 question = "What temperature should I use for oolong tea?"
 document = "lumen-kettle.md"
 expect = ["90"]
+language = "en"
+
+# The same fact as kettle-green-tea, which asks it standalone, so the two compare.
+[[case]]
+id = "kettle-green-follow-up"
+after = "kettle-oolong"
+question = "And for green tea?"
+document = "lumen-kettle.md"
+expect = ["70"]
 language = "en"
 
 [[case]]
@@ -114,6 +124,14 @@ id = "garden-fee"
 question = "Сколько составляет членский взнос?"
 document = "sad-pravila.md"
 expect = ["4800"]
+language = "ru"
+
+[[case]]
+id = "garden-fee-follow-up"
+after = "garden-fee"
+question = "А до какого числа его платить?"
+document = "sad-pravila.md"
+expect = ["1 июня"]
 language = "ru"
 
 [[case]]

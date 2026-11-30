@@ -26,10 +26,13 @@ What the owner most wants to show: **architecture**, plus **queues and backgroun
 ## Non-goals
 
 - Authentication, users, or multi-tenancy. There is one shared space.
-- Conversational context, i.e. follow-up questions that use earlier answers. Every question stands alone. History is stored for browsing, not fed back to the model.
 - Production deployment or hosting. The app runs locally only.
-- DOCX, scanned PDFs, and OCR.
+- Scanned PDFs and OCR.
 - A polished, design-heavy frontend.
+
+Two former non-goals were added in M10:
+- **DOCX.** Read with the standard library (the package's `word/document.xml`); heading styles start sections, table rows become lines.
+- **Follow-up questions**, asked explicitly with `follow_up_of`. The earlier turns (up to `ASK_FOLLOW_UP_TURNS`) are embedded together with the new question and given to the model as context; the answer must still cite the sources retrieved for this turn.
 
 ## Anti-goals
 

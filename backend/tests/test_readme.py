@@ -78,3 +78,16 @@ def test_readme_documents_follow_ups_in_the_api() -> None:
     assert '`{"question": "...", "follow_up_of": "<question id>"}`' in text
     assert "`ASK_FOLLOW_UP_TURNS` (2" in text
     assert "The earlier question was not found" in text
+
+
+def test_eval_section_covers_follow_ups() -> None:
+    text = README.read_text(encoding="utf-8")
+    section = text.split("## Answer quality", 1)[1].split("\n## ", 1)[0]
+    assert "holds 26 questions" in section
+    assert "follow-up" in section
+
+
+def test_readme_shows_the_follow_up_button() -> None:
+    text = README.read_text(encoding="utf-8")
+    section = text.split("## Frontend", 1)[1].split("\n## ", 1)[0]
+    assert "- **Follow up:**" in section

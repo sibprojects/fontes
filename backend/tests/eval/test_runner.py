@@ -55,6 +55,8 @@ class FakeApi:
         # When set, `GET /documents` answers with this instead.
         self.documents_response: httpx.Response | None = None
         self.questions_down = False
+        # The `follow_up_of` of each /ask body, in order.
+        self.follow_ups: list[str | None] = []
 
     def answer(self, question: str, body: str, provider: str = "ollama") -> None:
         self.answers[question] = httpx.Response(200, text=body)
@@ -84,7 +86,9 @@ class FakeApi:
             )
             return httpx.Response(201, json={"id": self.docs[-1]["id"]})
         if request.method == "POST" and path == "/ask":
-            question = json.loads(request.content)["question"]
+            body = json.loads(request.content)
+            question = body["question"]
+            self.follow_ups.append(body.get("follow_up_of"))
             default = httpx.Response(200, text=verdict("nf", "not_found", ["Nothing."], []))
             return self.answers.get(question, default)
         if request.method == "GET" and path.startswith("/questions/"):
@@ -215,11 +219,12 @@ def test_main_writes_the_report(
     out = tmp_path / "r.json"
     assert cli.main(["--out", str(out)]) == 0
     report = json.loads(out.read_text(encoding="utf-8"))
-    assert len(report["results"]) == 24
+    assert len(report["results"]) == 26
     assert (report["provider"], report["model"]) == ("ollama", "qwen2.5:7b")
     first = report["results"][0]
     assert set(first) == {
         "id",
+        "after",
         "passed",
         "checks",
         "label",
@@ -229,7 +234,7 @@ def test_main_writes_the_report(
         "answer",
     }
     assert (first["id"], first["passed"]) == ("kettle-oolong", True)
-    assert report["summary"]["cases"] == 24
+    assert report["summary"]["cases"] == 26
     assert "| facts |" in capsys.readouterr().out
 
 
@@ -304,3 +309,35 @@ def test_main_missing_cases_file_exits_1(
     missing = tmp_path / "nope.toml"
     assert cli.main(["--cases", str(missing)]) == 1
     assert capsys.readouterr().err.startswith("error: ")
+
+
+async def test_a_follow_up_case_asks_after_the_case_it_follows() -> None:
+    api = FakeApi()
+    api.answer(
+        "Oolong?", verdict("q-oolong", "supported", ["Use 90 °C for oolong tea [1]."], [KETTLE])
+    )
+    api.answer(
+        "Green?", verdict("q-green", "supported", ["Use 70 °C for green tea [1]."], [KETTLE])
+    )
+    cases = [
+        Case("oolong", "Oolong?", KETTLE, ("90",), "en"),
+        Case("green", "Green?", KETTLE, ("70",), "en", after="oolong"),
+    ]
+    async with api.client() as client:
+        results, _, _ = await run(cases, client)
+    assert api.follow_ups == [None, "q-oolong"]
+    assert [r.passed for r in results] == [True, True]
+
+
+async def test_a_follow_up_to_a_failed_case_is_an_error() -> None:
+    api = FakeApi()
+    api.answer("Oolong?", sse("error", {"detail": "timeout"}))
+    cases = [
+        Case("oolong", "Oolong?", KETTLE, ("90",), "en"),
+        Case("green", "Green?", KETTLE, ("70",), "en", after="oolong"),
+    ]
+    async with api.client() as client:
+        results, _, _ = await run(cases, client)
+    assert api.follow_ups == [None]
+    assert results[1].outcome.error == "the case it follows has no answer"
+    assert results[1].passed is False
