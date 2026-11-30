@@ -2,7 +2,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal, Self
 
-from pydantic import SecretStr, model_validator
+from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -41,6 +41,8 @@ class Settings(BaseSettings):
     # Cosine similarity; chunks below it are not relevant enough to answer from.
     ask_min_score: float = 0.45
     question_max_chars: int = 2000
+    # How many earlier turns a follow-up question brings along (0: linked, but not used).
+    ask_follow_up_turns: int = Field(2, ge=0, le=5)
     # "claude" sends the question and the retrieved excerpts to Anthropic's API; embeddings
     # stay on Ollama either way.
     llm_provider: Literal["ollama", "claude"] = "ollama"

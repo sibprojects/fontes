@@ -28,6 +28,11 @@ class Verification:
     label: AnswerLabel
 
 
+def strip_markers(text: str) -> str:
+    """The text without its [n] markers, for reusing an answer where its numbers mean nothing."""
+    return _MARKER.sub("", text)
+
+
 def verify(text: str, source_count: int) -> Verification:
     """Check each paragraph for `[n]` markers that name one of the `source_count` sources.
 

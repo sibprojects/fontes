@@ -71,3 +71,10 @@ def test_readme_lists_docx() -> None:
     assert "(PDF, Word, Markdown, HTML or a web page)" in text
     assert "`.pdf`, `.docx`, `.md`" in text
     assert "| Word (`.docx`) | the nearest heading above it" in text
+
+
+def test_readme_documents_follow_ups_in_the_api() -> None:
+    text = README.read_text(encoding="utf-8")
+    assert '`{"question": "...", "follow_up_of": "<question id>"}`' in text
+    assert "`ASK_FOLLOW_UP_TURNS` (2" in text
+    assert "The earlier question was not found" in text

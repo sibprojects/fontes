@@ -41,3 +41,12 @@ def test_claude_with_a_key() -> None:
     assert s.anthropic_api_key is not None
     assert s.anthropic_api_key.get_secret_value() == "k"
     assert "'k'" not in repr(s)
+
+
+@pytest.mark.usefixtures("clean_env")
+def test_follow_up_turns() -> None:
+    assert Settings(_env_file=None).ask_follow_up_turns == 2
+    assert Settings(_env_file=None, ask_follow_up_turns=0).ask_follow_up_turns == 0
+    for bad in (-1, 6):
+        with pytest.raises(ValidationError):
+            Settings(_env_file=None, ask_follow_up_turns=bad)

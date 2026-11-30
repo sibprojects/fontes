@@ -4,6 +4,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from fontes.application.ports.chunks import SearchHit
+from fontes.application.verification import strip_markers
+from fontes.domain.answers import Answer
 
 SYSTEM = """You answer questions using only the numbered sources you are given.
 
@@ -18,16 +20,39 @@ Rules:
 - Write plain paragraphs or lists. Do not use headings."""  # noqa: E501 (one rule per line)
 
 
+# Added to SYSTEM only for a follow-up, so a standalone question's prompt stays as it was.
+FOLLOW_UP_RULE = (
+    "- The earlier conversation only shows what the question refers to; "
+    "take facts from the sources only."
+)
+# An earlier answer is context, not a source: keep it short.
+EARLIER_ANSWER_MAX_CHARS = 1500
+
+
 @dataclass(frozen=True)
 class Prompt:
     system: str
     user: str
 
 
-def build_prompt(question: str, hits: Sequence[SearchHit]) -> Prompt:
+def build_prompt(
+    question: str, hits: Sequence[SearchHit], earlier: Sequence[Answer] = ()
+) -> Prompt:
+    """`earlier`: the turns a follow-up continues, oldest first. Their markers are dropped,
+    because their numbers referred to other sources."""
     sources = "\n\n".join(_source(n, hit) for n, hit in enumerate(hits, start=1))
     user = f"Sources:\n\n{sources}\n\nQuestion: {question}"
-    return Prompt(SYSTEM, user)
+    if not earlier:
+        return Prompt(SYSTEM, user)
+    turns = "\n\n".join(f"Q: {a.question}\nA: {_earlier_answer(a.text)}" for a in earlier)
+    return Prompt(f"{SYSTEM}\n{FOLLOW_UP_RULE}", f"Earlier conversation:\n\n{turns}\n\n{user}")
+
+
+def _earlier_answer(text: str) -> str:
+    text = strip_markers(text).strip()
+    if len(text) > EARLIER_ANSWER_MAX_CHARS:
+        return text[:EARLIER_ANSWER_MAX_CHARS] + "…"
+    return text
 
 
 def _source(n: int, hit: SearchHit) -> str:

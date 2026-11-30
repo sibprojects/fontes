@@ -7,7 +7,8 @@ from fastapi.responses import StreamingResponse
 
 from fontes.api import sse
 from fontes.api.schemas import AnswerOut, AskIn, CitationOut, ParagraphOut, QuestionSummaryOut
-from fontes.application.asking import AskService, TokenEvent
+from fontes.application.asking import AskService, QuestionNotFoundError, TokenEvent
+from fontes.domain.answers import Answer
 
 logger = logging.getLogger(__name__)
 
@@ -36,17 +37,27 @@ async def ask(body: AskIn, request: Request) -> StreamingResponse:
             status.HTTP_422_UNPROCESSABLE_CONTENT,
             f"The question is longer than {limit} characters",
         )
+    service = _service(request)
+    earlier: list[Answer] = []
+    if body.follow_up_of is not None:
+        # Checked before the stream starts, so an unknown id is a plain 422.
+        try:
+            earlier = await service.earlier(body.follow_up_of)
+        except QuestionNotFoundError as exc:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
     return StreamingResponse(
-        _events(_service(request), question),
+        _events(service, question, body.follow_up_of, earlier),
         media_type="text/event-stream",
         headers=_SSE_HEADERS,
     )
 
 
-async def _events(service: AskService, question: str) -> AsyncIterator[str]:
+async def _events(
+    service: AskService, question: str, follow_up_of: UUID | None, earlier: list[Answer]
+) -> AsyncIterator[str]:
     # The response has already started, so a failure can only be reported as an event.
     try:
-        async for item in service.ask(question):
+        async for item in service.ask(question, follow_up_of, earlier):
             if isinstance(item, TokenEvent):
                 yield sse.event("token", {"text": item.text})
             else:

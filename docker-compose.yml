@@ -106,6 +106,7 @@ services:
       ASK_TOP_K: ${ASK_TOP_K:-6}
       ASK_MIN_SCORE: ${ASK_MIN_SCORE:-0.45}
       QUESTION_MAX_CHARS: ${QUESTION_MAX_CHARS:-2000}
+      ASK_FOLLOW_UP_TURNS: ${ASK_FOLLOW_UP_TURNS:-2}
       # Chat provider (see README, "Switch to Claude"); embeddings stay on Ollama.
       LLM_PROVIDER: ${LLM_PROVIDER:-ollama}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}

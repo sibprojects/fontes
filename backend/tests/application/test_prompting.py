@@ -1,7 +1,14 @@
+from datetime import UTC, datetime
 from uuid import uuid4
 
 from fontes.application.ports.chunks import SearchHit
-from fontes.application.prompting import build_prompt
+from fontes.application.prompting import (
+    EARLIER_ANSWER_MAX_CHARS,
+    FOLLOW_UP_RULE,
+    SYSTEM,
+    build_prompt,
+)
+from fontes.domain.answers import Answer, AnswerLabel
 from fontes.domain.chunks import Chunk
 
 
@@ -53,3 +60,49 @@ def test_unclear_language_falls_back_to_the_sources() -> None:
         "If the question has no clear language (only names, numbers or codes), "
         "answer in the language of the sources." in system
     )
+
+
+def _earlier(question: str, text: str) -> Answer:
+    return Answer(
+        id=uuid4(),
+        question=question,
+        text=text,
+        paragraphs=(),
+        label=AnswerLabel.SUPPORTED,
+        citations=(),
+        provider=None,
+        model=None,
+        duration_ms=0,
+        created_at=datetime(2026, 11, 30, tzinfo=UTC),
+    )
+
+
+HIT = _hit("kettle.md", Chunk(0, "Green tea: 70 °C.", section="Presets"))
+
+
+def test_earlier_turns_come_before_the_sources_without_markers() -> None:
+    prompt = build_prompt(
+        "And green tea?", [HIT], [_earlier("Oolong temperature?", "Use 90 °C [1][2].")]
+    )
+    user = prompt.user
+    assert user.startswith("Earlier conversation:\n\nQ: Oolong temperature?\nA: Use 90 °C.\n\n")
+    assert user.index("Earlier conversation:") < user.index("Sources:")
+    assert "[2]" not in user
+    assert FOLLOW_UP_RULE in prompt.system
+    assert FOLLOW_UP_RULE == (
+        "- The earlier conversation only shows what the question refers to; "
+        "take facts from the sources only."
+    )
+
+
+def test_a_long_earlier_answer_is_cut() -> None:
+    prompt = build_prompt("Q?", [HIT], [_earlier("P?", "a" * 3000)])
+    assert f"A: {'a' * EARLIER_ANSWER_MAX_CHARS}…\n" in prompt.user
+    assert "a" * (EARLIER_ANSWER_MAX_CHARS + 1) not in prompt.user
+    assert EARLIER_ANSWER_MAX_CHARS == 1500
+
+
+def test_without_earlier_turns_the_prompt_is_unchanged() -> None:
+    prompt = build_prompt("Q?", [HIT])
+    assert prompt.system == SYSTEM
+    assert prompt.user.startswith("Sources:\n\n[1] kettle.md — Presets\n")

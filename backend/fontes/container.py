@@ -87,6 +87,7 @@ def build_app(
         SqlQuestionRepository(sessions),
         top_k=settings.ask_top_k,
         min_score=settings.ask_min_score,
+        follow_up_turns=settings.ask_follow_up_turns,
     )
     return create_app(
         checks,

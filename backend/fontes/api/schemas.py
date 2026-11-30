@@ -51,6 +51,8 @@ class ChunkOut(BaseModel):
 
 class AskIn(BaseModel):
     question: str
+    # Set to ask a follow-up to that stored question.
+    follow_up_of: UUID | None = None
 
 
 class ParagraphOut(BaseModel):

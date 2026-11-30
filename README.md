@@ -85,7 +85,7 @@ At phone width the history sits above the answer; picking an entry shows the sto
 | `GET` | `/documents` | List documents, newest first. Each has `status`, `error`, `attempts` and `max_attempts` (`INGEST_MAX_ATTEMPTS`), so a client can show "retry 2/3" |
 | `GET` | `/documents/{id}/chunks` | The document's chunks in order: `[{"ordinal", "location", "text"}]` (empty until it is `ready`) |
 | `DELETE` | `/documents/{id}` | Delete a document, its stored file and its chunks |
-| `POST` | `/ask` | Ask a question: `{"question": "..."}`; the answer streams back as Server-Sent Events (see [Ask](#ask)) |
+| `POST` | `/ask` | Ask a question: `{"question": "..."}`, or a follow-up: `{"question": "...", "follow_up_of": "<question id>"}`; the answer streams back as Server-Sent Events (see [Ask](#ask)) |
 | `GET` | `/questions` | The 50 latest questions, newest first: `[{"id", "question", "label", "created_at"}]` |
 | `GET` | `/questions/{id}` | One question with its full answer, paragraphs and citations |
 
@@ -124,7 +124,9 @@ data: {"question_id": "…", "label": "supported", "paragraphs": [{"text": "Run 
 - **`verdict`** comes once, at the end. It holds the verified answer, which is what is stored in the history. Show this one.
 - **`error`** (`{"detail": "..."}`) replaces the verdict if anything fails mid-way, for example `Cannot reach Ollama at http://ollama:11434/: ...`. A failed question is not stored.
 
-A blank question, or one over 2000 characters, is rejected with `422` before any streaming. A request body over 64 KiB (more if `QUESTION_MAX_CHARS` is raised) is refused with `413` before it is read in full.
+A blank question, or one over 2000 characters, is rejected with `422` before any streaming, and so is a `follow_up_of` naming no stored question ("The earlier question was not found").
+
+**Follow-ups.** With `follow_up_of`, the earlier turns (that question and the one it followed up on, up to `ASK_FOLLOW_UP_TURNS`) are used twice. Their questions are embedded together with the new one, so "And for green tea?" still finds the kettle manual. And they go into the prompt as context, with their `[n]` markers removed and each answer cut to 1500 characters. The answer still has to cite the sources retrieved for this turn, so verification and `not_found` work as for any question. A request body over 64 KiB (more if `QUESTION_MAX_CHARS` is raised) is refused with `413` before it is read in full.
 
 **How verification works.** The model is told to put a source marker such as `[1]` or `[2][3]` in every paragraph and list item. After the answer is complete, Fontes splits it into paragraphs (blank-line separated) and list items, and checks each marker:
 
@@ -148,7 +150,7 @@ Verification checks that each claim *points at* a source, not that the source sa
 
 **History** keeps a snapshot of each cited source (title, location, excerpt), so old answers still show their sources after the document is deleted.
 
-Ask settings: `CHAT_MODEL` (`qwen2.5:7b`), `LLM_TIMEOUT_SECONDS` (300.0), `LLM_NUM_CTX` (8192: the model's context window, always sent, because Ollama's default would silently cut off the sources), `LLM_TEMPERATURE` (0.1), `LLM_MAX_TOKENS` (1024: the longest answer; a longer one ends with an `error` event saying it was cut off), `ASK_TOP_K` (6: how many chunks are given to the model), `QUESTION_MAX_CHARS` (2000), and `ASK_MIN_SCORE` (0.45). `ASK_MIN_SCORE` is a cosine similarity threshold and is worth tuning on your own documents: raise it if unrelated questions get answered, lower it if real questions come back `not_found`. Under Compose these settings are passed to the `api` service, so set them in the shell or in a `.env` file next to `docker-compose.yml`, for example `ASK_MIN_SCORE=0.35 docker compose up -d api`.
+Ask settings: `CHAT_MODEL` (`qwen2.5:7b`), `LLM_TIMEOUT_SECONDS` (300.0), `LLM_NUM_CTX` (8192: the model's context window, always sent, because Ollama's default would silently cut off the sources), `LLM_TEMPERATURE` (0.1), `LLM_MAX_TOKENS` (1024: the longest answer; a longer one ends with an `error` event saying it was cut off), `ASK_TOP_K` (6: how many chunks are given to the model), `QUESTION_MAX_CHARS` (2000), `ASK_FOLLOW_UP_TURNS` (2, from 0 to 5: how many earlier turns a follow-up brings along; 0 keeps the link but uses none), and `ASK_MIN_SCORE` (0.45). `ASK_MIN_SCORE` is a cosine similarity threshold and is worth tuning on your own documents: raise it if unrelated questions get answered, lower it if real questions come back `not_found`. Under Compose these settings are passed to the `api` service, so set them in the shell or in a `.env` file next to `docker-compose.yml`, for example `ASK_MIN_SCORE=0.35 docker compose up -d api`.
 
 ## Switch to Claude
 

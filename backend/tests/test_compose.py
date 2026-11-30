@@ -14,6 +14,7 @@ TUNABLE = [
     "ASK_TOP_K",
     "ASK_MIN_SCORE",
     "QUESTION_MAX_CHARS",
+    "ASK_FOLLOW_UP_TURNS",
 ]
 
 

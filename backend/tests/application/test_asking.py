@@ -147,3 +147,122 @@ async def test_history_and_get() -> None:
 async def test_get_unknown_raises() -> None:
     with pytest.raises(QuestionNotFoundError):
         await World().service.get(uuid4())
+
+
+def _stored(question: str, follow_up_of: Answer | None = None, text: str = "Answer [1].") -> Answer:
+    return Answer(
+        id=uuid4(),
+        question=question,
+        text=text,
+        paragraphs=(),
+        label=AnswerLabel.SUPPORTED,
+        citations=(),
+        provider="fake",
+        model="fake-1",
+        duration_ms=1,
+        created_at=NOW,
+        follow_up_of=None if follow_up_of is None else follow_up_of.id,
+    )
+
+
+async def test_follow_up_embeds_earlier_questions() -> None:
+    world = World()
+    await world.add_ready()
+    parent = _stored("Oolong temperature?")
+    await world.questions.add(parent)
+    earlier = await world.service.earlier(parent.id)
+    world.embedder.calls.clear()
+    await _collect(world.service.ask("And green tea?", parent.id, earlier))
+    assert world.embedder.calls == [["Oolong temperature?\nAnd green tea?"]]
+    assert "Earlier conversation:" in world.llm.calls[0][1]
+
+
+async def test_follow_up_is_stored_with_its_parent() -> None:
+    world = World()
+    await world.add_ready()
+    parent = _stored("Oolong temperature?")
+    await world.questions.add(parent)
+    answer = _verdict(
+        await _collect(
+            world.service.ask("And green tea?", parent.id, await world.service.earlier(parent.id))
+        )
+    )
+    assert answer.follow_up_of == parent.id
+    assert (await world.questions.get(answer.id) or answer).follow_up_of == parent.id
+
+
+async def test_a_standalone_question_has_no_parent() -> None:
+    world = World()
+    await world.add_ready()
+    assert _verdict(await _collect(world.service.ask("What is X?"))).follow_up_of is None
+
+
+async def test_earlier_walks_at_most_n_turns() -> None:
+    world = World()
+    a = _stored("a?")
+    b = _stored("b?", a)
+    c = _stored("c?", b)
+    d = _stored("d?", c)
+    for answer in (a, b, c, d):
+        await world.questions.add(answer)
+    assert [x.question for x in await world.service.earlier(d.id)] == ["c?", "d?"]
+    assert [x.question for x in await world.service.earlier(a.id)] == ["a?"]
+
+
+async def test_earlier_stops_on_a_cycle() -> None:
+    world = World()
+    x = _stored("x?")
+    looped = Answer(**{**x.__dict__, "follow_up_of": x.id})
+    await world.questions.add(looped)
+    assert [a.question for a in await world.service.earlier(x.id)] == ["x?", "x?"]
+
+
+async def test_earlier_skips_a_deleted_link() -> None:
+    world = World()
+    orphan = _stored("b?", _stored("gone?"))
+    await world.questions.add(orphan)
+    assert [a.question for a in await world.service.earlier(orphan.id)] == ["b?"]
+
+
+async def test_earlier_unknown_raises() -> None:
+    world = World()
+    with pytest.raises(QuestionNotFoundError, match="The earlier question was not found"):
+        await world.service.earlier(uuid4())
+
+
+async def test_zero_turns_links_but_adds_nothing() -> None:
+    world = World()
+    world.service = AskService(
+        world.embedder,
+        world.chunks,
+        world.llm,
+        world.questions,
+        top_k=6,
+        min_score=0.0,
+        follow_up_turns=0,
+    )
+    await world.add_ready()
+    parent = _stored("Oolong temperature?")
+    await world.questions.add(parent)
+    earlier = await world.service.earlier(parent.id)
+    assert earlier == []
+    world.embedder.calls.clear()
+    answer = _verdict(await _collect(world.service.ask("And green tea?", parent.id, earlier)))
+    assert world.embedder.calls == [["And green tea?"]]
+    assert "Earlier conversation:" not in world.llm.calls[0][1]
+    assert answer.follow_up_of == parent.id
+
+
+async def test_zero_turns_still_checks_the_parent() -> None:
+    world = World()
+    world.service = AskService(
+        world.embedder,
+        world.chunks,
+        world.llm,
+        world.questions,
+        top_k=6,
+        min_score=0.0,
+        follow_up_turns=0,
+    )
+    with pytest.raises(QuestionNotFoundError):
+        await world.service.earlier(uuid4())

@@ -225,3 +225,27 @@ async def test_cyrillic_survives_sse() -> None:
         assert verdict["citations"][0]["excerpt"] == "Икс — это ответ."
         stored = (await c.get(f"/questions/{verdict['question_id']}")).json()
         assert stored["question"] == "Что такое икс?"
+
+
+async def test_follow_up_of_an_unknown_question_is_422(env: Env, c: AsyncClient) -> None:
+    await env.add_ready()
+    r = await c.post("/ask", json={"question": "And?", "follow_up_of": str(uuid4())})
+    assert r.status_code == 422
+    assert r.json()["detail"] == "The earlier question was not found"
+    assert env.llm.calls == []
+
+
+async def test_malformed_follow_up_of_is_422(c: AsyncClient) -> None:
+    r = await c.post("/ask", json={"question": "And?", "follow_up_of": "nope"})
+    assert r.status_code == 422
+
+
+async def test_follow_up_streams_and_is_stored(env: Env, c: AsyncClient) -> None:
+    await env.add_ready()
+    first = (await _ask(c, "What is X?"))[-1][1]["question_id"]
+    r = await c.post("/ask", json={"question": "And Y?", "follow_up_of": first})
+    assert r.status_code == 200
+    second = parse_sse(r.text)[-1][1]["question_id"]
+    stored = (await c.get(f"/questions/{second}")).json()
+    assert stored["follow_up_of"] == first
+    assert "Q: What is X?" in env.llm.calls[-1][1]
