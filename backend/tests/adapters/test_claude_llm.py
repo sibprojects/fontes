@@ -76,10 +76,14 @@ def _error(status: int, kind: str, message: str) -> Callable[[httpx2.Request], h
     return lambda _: httpx2.Response(status, json=body)
 
 
-def _llm(handle: Callable[[httpx2.Request], httpx2.Response], max_tokens: int = 8000) -> ClaudeLLM:
+def _llm(
+    handle: Callable[[httpx2.Request], httpx2.Response],
+    max_tokens: int = 8000,
+    model: str = "claude-opus-5-5",
+) -> ClaudeLLM:
     return ClaudeLLM(
         "k",
-        "claude-opus-5-5",
+        model,
         "low",
         max_tokens,
         5.0,
@@ -118,6 +122,23 @@ async def test_streams_text_and_sends_the_request() -> None:
     assert "temperature" not in body
     assert "thinking" not in body
     assert "server-side-fallback-2026-07-01" in request.headers["anthropic-beta"]
+
+
+async def test_haiku_sends_no_fallback() -> None:
+    seen: list[httpx2.Request] = []
+
+    def handle(request: httpx2.Request) -> httpx2.Response:
+        seen.append(request)
+        return _ok(_message("Hi."))(request)
+
+    assert await _collect(_llm(handle, model="claude-haiku-5-5")) == ["Hi."]
+
+    (request,) = seen
+    body = json.loads(request.content)
+    assert body["model"] == "claude-haiku-5-5"
+    assert "fallbacks" not in body
+    assert "server-side-fallback-2026-07-01" not in request.headers.get("anthropic-beta", "")
+    assert body["output_config"] == {"effort": "low"}
 
 
 async def test_thinking_is_not_part_of_the_answer() -> None:

@@ -6,6 +6,8 @@ blocks are not part of the answer; only text is yielded.
 
 A refused question falls back server-side to another Claude model (`fallbacks: "default"`,
 beta `server-side-fallback-2026-07-01`), so a rare false refusal still gets an answer.
+Claude Haiku has no server-side fallback: for `claude-haiku-*` neither is sent, and a refusal
+becomes the "Claude declined to answer this question" error.
 """
 
 from collections.abc import AsyncIterator
@@ -20,6 +22,10 @@ FALLBACK_BETA = "server-side-fallback-2026-07-01"
 Effort = Literal["low", "medium", "high", "xhigh", "max"]
 
 
+def has_server_fallback(model: str) -> bool:
+    return not model.startswith("claude-haiku-")
+
+
 class ClaudeLLM:
     def __init__(
         self,
@@ -32,7 +38,15 @@ class ClaudeLLM:
         http_client: httpx2.AsyncClient | None = None,
     ) -> None:
         self._model = model
-        self._output_config: BetaOutputConfigParam = {"effort": effort}
+        output_config: BetaOutputConfigParam = {"effort": effort}
+        self._request: dict[str, Any] = {
+            "model": model,
+            "max_tokens": max_tokens,
+            "output_config": output_config,
+        }
+        if has_server_fallback(model):
+            self._request["betas"] = [FALLBACK_BETA]
+            self._request["fallbacks"] = "default"
         self._max_tokens = max_tokens
         self._timeout = timeout
         self._client = anthropic.AsyncAnthropic(
@@ -56,13 +70,9 @@ class ClaudeLLM:
     async def stream(self, system: str, user: str) -> AsyncIterator[str]:
         try:
             async with self._client.beta.messages.stream(
-                model=self._model,
-                max_tokens=self._max_tokens,
                 system=system,
                 messages=[{"role": "user", "content": user}],
-                output_config=self._output_config,
-                betas=[FALLBACK_BETA],
-                fallbacks="default",
+                **self._request,
             ) as stream:
                 async for text in stream.text_stream:
                     yield text
