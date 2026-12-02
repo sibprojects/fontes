@@ -2,10 +2,11 @@ import logging
 from collections.abc import AsyncIterator
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import StreamingResponse
 
 from fontes.api import sse
+from fontes.api.demo import refuse_shared_history
 from fontes.api.schemas import AnswerOut, AskIn, CitationOut, ParagraphOut, QuestionSummaryOut
 from fontes.application.asking import AskService, QuestionNotFoundError, TokenEvent
 from fontes.domain.answers import Answer
@@ -82,7 +83,7 @@ async def _events(
         yield sse.event("error", {"detail": str(exc) or type(exc).__name__})
 
 
-@router.get("/questions")
+@router.get("/questions", dependencies=[Depends(refuse_shared_history)])
 async def list_questions(request: Request) -> list[QuestionSummaryOut]:
     return [QuestionSummaryOut.from_domain(a) for a in await _service(request).history()]
 

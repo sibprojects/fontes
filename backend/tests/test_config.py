@@ -15,7 +15,7 @@ def test_settings_read_env(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture
 def clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    for name in ("LLM_PROVIDER", "ANTHROPIC_API_KEY", "CLAUDE_MODEL", "CLAUDE_EFFORT"):
+    for name in ("LLM_PROVIDER", "ANTHROPIC_API_KEY", "CLAUDE_MODEL", "CLAUDE_EFFORT", "DEMO_MODE"):
         monkeypatch.delenv(name, raising=False)
 
 
@@ -26,6 +26,7 @@ def test_provider_defaults_to_ollama() -> None:
     assert s.claude_model == "claude-opus-5-5"
     assert s.claude_effort == "low"
     assert s.claude_max_tokens == 8000
+    assert s.demo_mode is False
 
 
 @pytest.mark.usefixtures("clean_env")
@@ -50,3 +51,17 @@ def test_follow_up_turns() -> None:
     for bad in (-1, 6):
         with pytest.raises(ValidationError):
             Settings(_env_file=None, ask_follow_up_turns=bad)
+
+
+@pytest.mark.usefixtures("clean_env")
+def test_demo_needs_claude(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DEMO_MODE", "true")
+    with pytest.raises(ValidationError, match="DEMO_MODE needs LLM_PROVIDER=claude"):
+        Settings(_env_file=None, llm_provider="ollama")
+
+
+@pytest.mark.usefixtures("clean_env")
+def test_demo_with_claude(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DEMO_MODE", "true")
+    s = Settings(_env_file=None, llm_provider="claude", anthropic_api_key="k")
+    assert s.demo_mode is True

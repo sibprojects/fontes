@@ -1,7 +1,8 @@
 from uuid import UUID
 
-from fastapi import APIRouter, Request, Response, UploadFile, status
+from fastapi import APIRouter, Depends, Request, Response, UploadFile, status
 
+from fontes.api.demo import refuse_document_writes
 from fontes.api.schemas import ChunkOut, DocumentOut, UrlIn
 from fontes.application.documents import AddResult, DocumentService, FileTooLargeError
 from fontes.domain.documents import Document
@@ -26,6 +27,7 @@ def _added(result: AddResult, request: Request, response: Response) -> DocumentO
 
 @router.post(
     "",
+    dependencies=[Depends(refuse_document_writes)],
     status_code=status.HTTP_201_CREATED,
     responses={200: {"description": "Same content was already uploaded"}},
 )
@@ -41,6 +43,7 @@ async def upload(file: UploadFile, request: Request, response: Response) -> Docu
 
 @router.post(
     "/url",
+    dependencies=[Depends(refuse_document_writes)],
     status_code=status.HTTP_201_CREATED,
     responses={200: {"description": "The URL was already added"}},
 )
@@ -59,6 +62,10 @@ async def list_chunks(document_id: UUID, request: Request) -> list[ChunkOut]:
     return [ChunkOut.from_domain(c, len(chunks)) for c in chunks]
 
 
-@router.delete("/{document_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete(
+    "/{document_id}",
+    dependencies=[Depends(refuse_document_writes)],
+    status_code=status.HTTP_204_NO_CONTENT,
+)
 async def delete(document_id: UUID, request: Request) -> None:
     await _service(request).delete(document_id)

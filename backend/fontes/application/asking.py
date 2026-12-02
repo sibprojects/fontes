@@ -66,6 +66,14 @@ class AskService:
         self._timer = timer
         self._follow_up_turns = follow_up_turns
 
+    @property
+    def provider(self) -> str:
+        return self._llm.provider
+
+    @property
+    def model(self) -> str:
+        return self._llm.model
+
     async def earlier(self, follow_up_of: UUID) -> builtins.list[Answer]:
         """The turns a follow-up continues, oldest first: at most `follow_up_turns` lookups,
         whatever the stored links hold. Raises QuestionNotFoundError for an unknown parent."""

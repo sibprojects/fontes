@@ -50,12 +50,20 @@ class Settings(BaseSettings):
     claude_model: str = "claude-opus-5-5"
     claude_effort: Literal["low", "medium", "high", "xhigh", "max"] = "low"
     claude_max_tokens: int = 8000
+    # A public read-only demo: documents cannot change, history is not shared.
+    demo_mode: bool = False
 
     @model_validator(mode="after")
     def _claude_has_a_key(self) -> Self:
         key = self.anthropic_api_key
         if self.llm_provider == "claude" and (key is None or not key.get_secret_value().strip()):
             raise ValueError("LLM_PROVIDER=claude needs ANTHROPIC_API_KEY")
+        return self
+
+    @model_validator(mode="after")
+    def _demo_runs_on_claude(self) -> Self:
+        if self.demo_mode and self.llm_provider != "claude":
+            raise ValueError("DEMO_MODE needs LLM_PROVIDER=claude")
         return self
 
 

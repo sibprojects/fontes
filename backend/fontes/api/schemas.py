@@ -35,6 +35,12 @@ class DocumentOut(BaseModel):
         )
 
 
+class ConfigOut(BaseModel):
+    demo: bool
+    provider: str
+    model: str
+
+
 class UrlIn(BaseModel):
     url: str
 

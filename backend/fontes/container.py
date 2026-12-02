@@ -97,6 +97,7 @@ def build_app(
         max_attempts=settings.ingest_max_attempts,
         ask=ask,
         question_max_chars=settings.question_max_chars,
+        demo=settings.demo_mode,
         lifespan=lifespan,
     )
 

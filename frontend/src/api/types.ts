@@ -73,3 +73,5 @@ export type AskEvent =
   | { type: 'token'; text: string }
   | { type: 'verdict'; verdict: Verdict }
   | { type: 'error'; detail: string }
+
+export type ConfigOut = { demo: boolean; provider: string; model: string }

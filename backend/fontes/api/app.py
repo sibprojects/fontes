@@ -6,6 +6,7 @@ from fastapi.responses import JSONResponse
 
 from fontes.api import health
 from fontes.api.ask import router as ask_router
+from fontes.api.config import router as config_router
 from fontes.api.documents import router as documents_router
 from fontes.api.limits import MULTIPART_OVERHEAD_BYTES, BodySizeLimit, ask_body_max_bytes
 from fontes.application.asking import AskService, QuestionNotFoundError
@@ -46,6 +47,7 @@ def create_app(
     ask: AskService,
     question_max_chars: int,
     lifespan: Lifespan | None = None,
+    demo: bool = False,
 ) -> FastAPI:
     app = FastAPI(title="Fontes", lifespan=lifespan)
     app.state.health_checks = list(checks)
@@ -55,6 +57,7 @@ def create_app(
     app.state.max_attempts = max_attempts
     app.state.ask = ask
     app.state.question_max_chars = question_max_chars
+    app.state.demo = demo
     for exc_class in (DocumentNotFoundError, QuestionNotFoundError, DocumentError):
         app.add_exception_handler(exc_class, _error_response)
     app.add_middleware(
@@ -64,6 +67,7 @@ def create_app(
     )
     app.add_middleware(BodySizeLimit, path="/ask", max_bytes=ask_body_max_bytes(question_max_chars))
     app.include_router(health.router)
+    app.include_router(config_router)
     app.include_router(documents_router)
     app.include_router(ask_router)
     return app
