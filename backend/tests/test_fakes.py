@@ -17,6 +17,7 @@ from tests.chunk_repository_contract import (  # noqa: F401
 from tests.fakes import (
     FakeLLM,
     InMemoryChunkRepository,
+    InMemoryDailyQuota,
     InMemoryDocumentRepository,
     InMemoryQuestionRepository,
 )
@@ -26,6 +27,11 @@ from tests.question_repository_contract import (  # noqa: F401
     test_get_unknown_is_none,
     test_list_newest_first_with_limit,
     test_not_found_answer_round_trips,
+)
+from tests.quota_contract import (  # noqa: F401
+    test_a_new_day_starts_at_zero,
+    test_forget_before_keeps_that_day,
+    test_reserves_up_to_the_cap,
 )
 from tests.repository_contract import (  # noqa: F401
     test_list_by_status_oldest_first,
@@ -67,3 +73,8 @@ async def test_fake_llm_streams_then_fails_after_n() -> None:
             seen.append(piece)
     assert seen == ["a", "b"]
     assert llm.calls == [("sys", "user")]
+
+
+@pytest.fixture
+def quota() -> InMemoryDailyQuota:
+    return InMemoryDailyQuota(2)

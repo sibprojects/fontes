@@ -52,6 +52,10 @@ class Settings(BaseSettings):
     claude_max_tokens: int = 8000
     # A public read-only demo: documents cannot change, history is not shared.
     demo_mode: bool = False
+    # Per visitor (by IP, in memory) and for the whole demo per UTC day.
+    demo_ip_per_minute: int = Field(10, ge=1)
+    demo_ip_per_day: int = Field(60, ge=1)
+    demo_daily_questions: int = Field(300, ge=1)
 
     @model_validator(mode="after")
     def _claude_has_a_key(self) -> Self:

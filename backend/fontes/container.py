@@ -24,8 +24,10 @@ from fontes.adapters.persistence.chunks import SqlChunkRepository
 from fontes.adapters.persistence.documents import SqlDocumentRepository
 from fontes.adapters.persistence.health import PostgresHealthCheck
 from fontes.adapters.persistence.questions import SqlQuestionRepository
+from fontes.adapters.persistence.quota import SqlDailyQuota
 from fontes.adapters.storage.local import LocalFileStorage
 from fontes.api.app import create_app
+from fontes.api.demo import VisitorLimiter
 from fontes.application.asking import AskService
 from fontes.application.chunking import Chunker
 from fontes.application.documents import DocumentService
@@ -89,6 +91,10 @@ def build_app(
         min_score=settings.ask_min_score,
         follow_up_turns=settings.ask_follow_up_turns,
     )
+    limiter = quota = None
+    if settings.demo_mode:
+        limiter = VisitorLimiter(settings.demo_ip_per_minute, settings.demo_ip_per_day)
+        quota = SqlDailyQuota(sessions, settings.demo_daily_questions)
     return create_app(
         checks,
         health_timeout=settings.health_check_timeout,
@@ -98,6 +104,8 @@ def build_app(
         ask=ask,
         question_max_chars=settings.question_max_chars,
         demo=settings.demo_mode,
+        limiter=limiter,
+        quota=quota,
         lifespan=lifespan,
     )
 

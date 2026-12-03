@@ -5,10 +5,10 @@ import pytest
 from httpx import ASGITransport, AsyncClient
 
 from fontes.api.app import create_app
-from fontes.api.demo import PRIVATE_HISTORY, READ_ONLY
+from fontes.api.demo import PRIVATE_HISTORY, READ_ONLY, VisitorLimiter
 from fontes.application.documents import DocumentService
 from tests.api.test_ask import Env
-from tests.fakes import FakeLLM, FakePublisher, InMemoryFileStorage
+from tests.fakes import FakeLLM, FakePublisher, InMemoryDailyQuota, InMemoryFileStorage
 from tests.sse import parse_sse
 
 
@@ -30,6 +30,8 @@ async def _client(env: Env, demo: bool) -> AsyncIterator[AsyncClient]:
         ask=env.ask,
         question_max_chars=2000,
         demo=demo,
+        limiter=VisitorLimiter(10, 60),
+        quota=InMemoryDailyQuota(100),
     )
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         yield client

@@ -113,6 +113,11 @@ services:
       CLAUDE_MODEL: ${CLAUDE_MODEL:-claude-opus-5-5}
       CLAUDE_EFFORT: ${CLAUDE_EFFORT:-low}
       CLAUDE_MAX_TOKENS: ${CLAUDE_MAX_TOKENS:-8000}
+      # Public demo (see README): read-only documents and limits on asking.
+      DEMO_MODE: ${DEMO_MODE:-false}
+      DEMO_IP_PER_MINUTE: ${DEMO_IP_PER_MINUTE:-10}
+      DEMO_IP_PER_DAY: ${DEMO_IP_PER_DAY:-60}
+      DEMO_DAILY_QUESTIONS: ${DEMO_DAILY_QUESTIONS:-300}
     ports:
       - "8000:8000"
     volumes:

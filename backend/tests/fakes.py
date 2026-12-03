@@ -3,6 +3,7 @@ import hashlib
 import math
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from dataclasses import replace
+from datetime import date
 from uuid import UUID
 
 from fontes.application.asking import AskService
@@ -230,3 +231,18 @@ def fake_ask_service(documents: InMemoryDocumentRepository | None = None) -> Ask
     return AskService(
         FakeEmbedder(), chunks, FakeLLM(), InMemoryQuestionRepository(), top_k=6, min_score=0.0
     )
+
+
+class InMemoryDailyQuota:
+    def __init__(self, cap: int) -> None:
+        self.cap = cap
+        self.used: dict[date, int] = {}
+
+    async def reserve(self, day: date) -> bool:
+        if self.used.get(day, 0) >= self.cap:
+            return False
+        self.used[day] = self.used.get(day, 0) + 1
+        return True
+
+    async def forget_before(self, day: date) -> None:
+        self.used = {d: n for d, n in self.used.items() if d >= day}

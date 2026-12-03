@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import StreamingResponse
 
 from fontes.api import sse
-from fontes.api.demo import refuse_shared_history
+from fontes.api.demo import DAILY_CAP, client_ip, refuse_shared_history
 from fontes.api.schemas import AnswerOut, AskIn, CitationOut, ParagraphOut, QuestionSummaryOut
 from fontes.application.asking import AskService, QuestionNotFoundError, TokenEvent
 from fontes.domain.answers import Answer
@@ -38,6 +38,11 @@ async def ask(body: AskIn, request: Request) -> StreamingResponse:
             status.HTTP_422_UNPROCESSABLE_CONTENT,
             f"The question is longer than {limit} characters",
         )
+    demo: bool = request.app.state.demo
+    if demo:
+        refusal = request.app.state.limiter.check(client_ip(request))
+        if refusal is not None:
+            raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, refusal)
     service = _service(request)
     earlier: list[Answer] = []
     if body.follow_up_of is not None:
@@ -46,6 +51,8 @@ async def ask(body: AskIn, request: Request) -> StreamingResponse:
             earlier = await service.earlier(body.follow_up_of)
         except QuestionNotFoundError as exc:
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
+    if demo and not await request.app.state.quota.reserve(request.app.state.today()):
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, DAILY_CAP)
     return StreamingResponse(
         _events(service, question, body.follow_up_of, earlier),
         media_type="text/event-stream",
