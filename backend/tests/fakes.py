@@ -3,7 +3,7 @@ import hashlib
 import math
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from dataclasses import replace
-from datetime import date
+from datetime import date, datetime
 from uuid import UUID
 
 from fontes.application.asking import AskService
@@ -116,6 +116,15 @@ class InMemoryQuestionRepository:
     async def list(self, limit: int) -> builtins.list[Answer]:
         newest = sorted(self.rows.values(), key=lambda a: a.created_at, reverse=True)
         return newest[:limit]
+
+    async def delete_before(self, cutoff: datetime) -> int:
+        old = [id for id, a in self.rows.items() if a.created_at < cutoff]
+        for id in old:
+            del self.rows[id]
+        for id, a in self.rows.items():  # mirrors the FK's ON DELETE SET NULL
+            if a.follow_up_of in old:
+                self.rows[id] = replace(a, follow_up_of=None)
+        return len(old)
 
 
 class InMemoryFileStorage:

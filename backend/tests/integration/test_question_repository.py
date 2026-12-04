@@ -15,6 +15,7 @@ from tests.question_repository_contract import (  # noqa: F401
     T0,
     make_answer,
     test_add_then_get_round_trips,
+    test_delete_before_removes_only_older,
     test_follow_up_round_trips,
     test_get_unknown_is_none,
     test_list_newest_first_with_limit,
@@ -55,6 +56,16 @@ async def test_history_survives_document_delete(
     stored = await questions.get(answer.id)
     assert stored is not None
     assert stored.citations == (citation,)
+
+
+async def test_delete_before_unlinks_follow_ups(questions: SqlQuestionRepository) -> None:
+    parent = make_answer(T0 - timedelta(days=8))
+    child = replace(make_answer(T0), follow_up_of=parent.id)
+    await questions.add(parent)
+    await questions.add(child)
+    assert await questions.delete_before(T0 - timedelta(days=7)) == 1
+    stored = await questions.get(child.id)
+    assert stored is not None and stored.follow_up_of is None
 
 
 async def test_deleting_the_parent_unlinks_the_follow_up(

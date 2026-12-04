@@ -1,8 +1,9 @@
 import builtins
-from typing import Any
+from datetime import datetime
+from typing import Any, cast
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import CursorResult, delete, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from fontes.adapters.persistence.models import QuestionRow
@@ -81,3 +82,10 @@ class SqlQuestionRepository:
                 select(QuestionRow).order_by(QuestionRow.created_at.desc()).limit(limit)
             )
             return [_to_domain(r) for r in rows]
+
+    async def delete_before(self, cutoff: datetime) -> int:
+        async with self._sessions.begin() as session:
+            result = await session.execute(
+                delete(QuestionRow).where(QuestionRow.created_at < cutoff)
+            )
+            return cast("CursorResult[Any]", result).rowcount

@@ -1,7 +1,9 @@
 """Composition root: the only place where adapters are wired to ports."""
 
-from collections.abc import AsyncIterator
+import asyncio
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
 
 from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
@@ -38,6 +40,8 @@ from fontes.application.ports.health import HealthCheck
 from fontes.application.ports.ingestion import DocumentProcessor
 from fontes.application.ports.llm import LLMProvider
 from fontes.application.ports.loading import DocumentLoader
+from fontes.application.retention import prune as prune_history
+from fontes.application.retention import prune_forever
 from fontes.config import Settings
 from fontes.domain.documents import SourceType
 from fontes.worker import Worker, logged
@@ -47,6 +51,7 @@ def build_app(
     settings: Settings,
     embedder: Embedder | None = None,
     llm: LLMProvider | None = None,
+    prune: Callable[[], Awaitable[int]] | None = None,
 ) -> FastAPI:
     engine = create_async_engine(settings.database_url, pool_pre_ping=True)
     # Half the health budget, so a hung broker reports "connect timed out", not a bare timeout.
@@ -59,9 +64,25 @@ def build_app(
     if llm is None:
         llm = own_llm = build_llm(settings)
 
+    sessions = async_sessionmaker(engine, expire_on_commit=False)
+    question_repository = SqlQuestionRepository(sessions)
+    daily_quota = SqlDailyQuota(sessions, settings.demo_daily_questions)
+
+    async def prune_old() -> int:
+        return await prune_history(
+            question_repository, daily_quota, datetime.now(UTC), settings.demo_retention_days
+        )
+
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        # Only the demo keeps visitors' questions off the server after a while.
+        pruning = (
+            asyncio.create_task(prune_forever(prune or prune_old)) if settings.demo_mode else None
+        )
         yield
+        if pruning is not None:
+            pruning.cancel()
+            await asyncio.gather(pruning, return_exceptions=True)
         await amqp.close()
         if own_embedder is not None:
             await own_embedder.aclose()
@@ -73,7 +94,6 @@ def build_app(
         PostgresHealthCheck(engine),
         RabbitMQHealthCheck(amqp),
     ]
-    sessions = async_sessionmaker(engine, expire_on_commit=False)
     documents = DocumentService(
         SqlDocumentRepository(sessions),
         LocalFileStorage(settings.storage_dir),
@@ -86,7 +106,7 @@ def build_app(
         embedder,
         SqlChunkRepository(sessions),
         llm,
-        SqlQuestionRepository(sessions),
+        question_repository,
         top_k=settings.ask_top_k,
         min_score=settings.ask_min_score,
         follow_up_turns=settings.ask_follow_up_turns,
@@ -94,7 +114,7 @@ def build_app(
     limiter = quota = None
     if settings.demo_mode:
         limiter = VisitorLimiter(settings.demo_ip_per_minute, settings.demo_ip_per_day)
-        quota = SqlDailyQuota(sessions, settings.demo_daily_questions)
+        quota = daily_quota
     return create_app(
         checks,
         health_timeout=settings.health_check_timeout,

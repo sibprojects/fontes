@@ -1,5 +1,6 @@
 """The real composition root must start and answer /health even when dependencies are down."""
 
+import asyncio
 import time
 
 from httpx import ASGITransport, AsyncClient
@@ -7,6 +8,7 @@ from httpx import ASGITransport, AsyncClient
 from fontes.adapters.llm.claude import ClaudeLLM
 from fontes.config import Settings
 from fontes.container import build_app, build_llm
+from tests.fakes import FakeEmbedder, FakeLLM
 
 # 10.255.255.1 is a non-routable address: packets are silently dropped, so connects hang.
 BLACK_HOLE = Settings(
@@ -30,6 +32,40 @@ async def test_app_starts_and_reports_hung_dependencies() -> None:
     assert set(checks) == {"database", "rabbitmq"}
     assert checks["database"] != "ok"
     assert "connect timed out" in checks["rabbitmq"]
+
+
+async def test_demo_app_prunes_on_start() -> None:
+    pruned = asyncio.Event()
+
+    async def prune() -> int:
+        pruned.set()
+        return 0
+
+    settings = Settings(
+        _env_file=None,
+        database_url=BLACK_HOLE.database_url,
+        rabbitmq_url=BLACK_HOLE.rabbitmq_url,
+        demo_mode=True,
+        llm_provider="claude",
+        anthropic_api_key="k",
+    )
+    app = build_app(settings, embedder=FakeEmbedder(), llm=FakeLLM(), prune=prune)
+    async with app.router.lifespan_context(app):
+        await asyncio.wait_for(pruned.wait(), timeout=2)
+
+
+async def test_app_outside_demo_never_prunes() -> None:
+    called = False
+
+    async def prune() -> int:
+        nonlocal called
+        called = True
+        return 0
+
+    app = build_app(BLACK_HOLE, embedder=FakeEmbedder(), llm=FakeLLM(), prune=prune)
+    async with app.router.lifespan_context(app):
+        await asyncio.sleep(0.05)
+    assert not called
 
 
 async def test_build_llm_picks_the_provider() -> None:

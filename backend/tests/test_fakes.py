@@ -23,6 +23,7 @@ from tests.fakes import (
 )
 from tests.question_repository_contract import (  # noqa: F401
     test_add_then_get_round_trips,
+    test_delete_before_removes_only_older,
     test_follow_up_round_trips,
     test_get_unknown_is_none,
     test_list_newest_first_with_limit,

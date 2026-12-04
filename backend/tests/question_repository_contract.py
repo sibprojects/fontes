@@ -74,6 +74,16 @@ async def test_not_found_answer_round_trips(questions: QuestionRepository) -> No
     assert await questions.get(answer.id) == answer
 
 
+async def test_delete_before_removes_only_older(questions: QuestionRepository) -> None:
+    old, kept, fresh = (make_answer(T0 - timedelta(days=d)) for d in (8, 6, 0))
+    for answer in (old, kept, fresh):
+        await questions.add(answer)
+    assert await questions.delete_before(T0 - timedelta(days=7)) == 1
+    assert await questions.get(old.id) is None
+    assert await questions.get(kept.id) == kept
+    assert await questions.get(fresh.id) == fresh
+
+
 async def test_follow_up_round_trips(questions: QuestionRepository) -> None:
     parent = make_answer()
     child = replace(make_answer(T0 + timedelta(seconds=1)), follow_up_of=parent.id)

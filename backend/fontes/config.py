@@ -56,6 +56,8 @@ class Settings(BaseSettings):
     demo_ip_per_minute: int = Field(10, ge=1)
     demo_ip_per_day: int = Field(60, ge=1)
     demo_daily_questions: int = Field(300, ge=1)
+    # Questions older than this are deleted, so a visitor's text does not stay on the server.
+    demo_retention_days: int = Field(7, ge=1)
 
     @model_validator(mode="after")
     def _claude_has_a_key(self) -> Self:
