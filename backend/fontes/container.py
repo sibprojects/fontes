@@ -94,14 +94,7 @@ def build_app(
         PostgresHealthCheck(engine),
         RabbitMQHealthCheck(amqp),
     ]
-    documents = DocumentService(
-        SqlDocumentRepository(sessions),
-        LocalFileStorage(settings.storage_dir),
-        SqlChunkRepository(sessions),
-        AmqpPublisher(amqp, Topology(settings.amqp_prefix, settings.ingest_retry_delay_ms)),
-        max_upload_bytes=settings.max_upload_bytes,
-        publish_timeout=settings.publish_timeout_seconds,
-    )
+    documents = _document_service(settings, sessions, amqp)
     ask = AskService(
         embedder,
         SqlChunkRepository(sessions),
@@ -127,6 +120,34 @@ def build_app(
         limiter=limiter,
         quota=quota,
         lifespan=lifespan,
+    )
+
+
+def build_documents(settings: Settings) -> tuple[DocumentService, Callable[[], Awaitable[None]]]:
+    """The document service on its own (for the seed command), and the way to close it."""
+    engine = create_async_engine(settings.database_url, pool_pre_ping=True)
+    amqp = AmqpConnection(settings.rabbitmq_url, connect_timeout=settings.health_check_timeout)
+    sessions = async_sessionmaker(engine, expire_on_commit=False)
+
+    async def close() -> None:
+        await amqp.close()
+        await engine.dispose()
+
+    return _document_service(settings, sessions, amqp), close
+
+
+def _document_service(
+    settings: Settings,
+    sessions: async_sessionmaker[AsyncSession],
+    amqp: AmqpConnection,
+) -> DocumentService:
+    return DocumentService(
+        SqlDocumentRepository(sessions),
+        LocalFileStorage(settings.storage_dir),
+        SqlChunkRepository(sessions),
+        AmqpPublisher(amqp, Topology(settings.amqp_prefix, settings.ingest_retry_delay_ms)),
+        max_upload_bytes=settings.max_upload_bytes,
+        publish_timeout=settings.publish_timeout_seconds,
     )
 
 
