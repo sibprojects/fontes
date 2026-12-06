@@ -1,6 +1,6 @@
 // Every call to the backend goes through here. The `/api` prefix is stripped by the Vite dev
 // proxy or by nginx, so the browser only ever talks to the origin that served the page.
-import type { AnswerOut, DocumentOut, QuestionSummaryOut } from './types'
+import type { AnswerOut, ConfigOut, DocumentOut, QuestionSummaryOut } from './types'
 
 /** A non-2xx answer from the API; `message` is the API's `detail` when it sent one. */
 export class ApiError extends Error {
@@ -35,6 +35,10 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 export function postJson(body: unknown): RequestInit {
   return { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }
+}
+
+export function getConfig(): Promise<ConfigOut> {
+  return request('/config')
 }
 
 export function listDocuments(): Promise<DocumentOut[]> {

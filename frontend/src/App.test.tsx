@@ -1,7 +1,7 @@
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { ApiError, getQuestion, listDocuments, listQuestions } from './api/client'
+import { ApiError, getConfig, getQuestion, listDocuments, listQuestions } from './api/client'
 import { ask } from './api/sse'
 import type { AnswerOut, QuestionSummaryOut, Verdict } from './api/types'
 import App from './App'
@@ -9,6 +9,7 @@ import App from './App'
 vi.mock('./api/sse', () => ({ ask: vi.fn() }))
 vi.mock('./api/client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./api/client')>()),
+  getConfig: vi.fn(),
   listDocuments: vi.fn(),
   listQuestions: vi.fn(),
   getQuestion: vi.fn(),
@@ -57,16 +58,62 @@ const verdict: Verdict = {
 async function openAsk() {
   const user = userEvent.setup()
   render(<App />)
-  await user.click(screen.getByRole('button', { name: 'Ask', pressed: false }))
+  await user.click(await screen.findByRole('button', { name: 'Ask', pressed: false }))
   return user
 }
 
+const demoConfig = { demo: true, provider: 'anthropic', model: 'claude-haiku' }
+
 beforeEach(() => {
   vi.resetAllMocks()
+  localStorage.clear()
+  vi.mocked(getConfig).mockResolvedValue({ demo: false, provider: 'ollama', model: 'qwen2.5:7b' })
   vi.mocked(listDocuments).mockResolvedValue([])
+  vi.mocked(listQuestions).mockResolvedValue([])
 })
 
 describe('App', () => {
+  it('demo mode opens on Ask with the banner and no upload form', async () => {
+    vi.mocked(getConfig).mockResolvedValue(demoConfig)
+    render(<App />)
+    expect(await screen.findByRole('note')).toHaveTextContent(/Demo of Fontes/)
+    expect(screen.getByRole('link', { name: 'Source on GitHub' })).toHaveAttribute(
+      'href',
+      'https://github.com/sibprojects/fontes',
+    )
+    expect(screen.getByRole('button', { name: 'Ask', pressed: true })).toBeInTheDocument()
+    expect(screen.queryByLabelText('File')).not.toBeInTheDocument()
+    expect(listQuestions).not.toHaveBeenCalled()
+  })
+
+  it('outside demo nothing changes', async () => {
+    render(<App />)
+    expect(await screen.findByRole('button', { name: 'Documents', pressed: true })).toBeInTheDocument()
+    expect(screen.queryByRole('note')).not.toBeInTheDocument()
+    expect(screen.getByLabelText('File')).toBeInTheDocument()
+  })
+
+  it('a failed config loads the normal app', async () => {
+    vi.mocked(getConfig).mockRejectedValue(new ApiError(502, 'HTTP 502'))
+    render(<App />)
+    expect(await screen.findByRole('button', { name: 'Documents', pressed: true })).toBeInTheDocument()
+    expect(screen.queryByRole('note')).not.toBeInTheDocument()
+  })
+
+  it('an answered question is remembered', async () => {
+    vi.mocked(getConfig).mockResolvedValue(demoConfig)
+    vi.mocked(getQuestion).mockResolvedValue({ ...stored, id: 'q2', question: 'How do I run it?' })
+    vi.mocked(ask).mockImplementation(async function* () {
+      yield { type: 'verdict', verdict }
+    })
+    const user = userEvent.setup()
+    render(<App />)
+    await user.type(await screen.findByLabelText('Question'), 'How do I run it?')
+    await user.click(within(screen.getByLabelText('Question').closest('form')!).getByRole('button', { name: 'Ask' }))
+    expect(await screen.findByText('How do I run it?', { selector: '.history-question' })).toBeInTheDocument()
+    expect(localStorage.getItem('fontes.questions')).toBe('["q2"]')
+  })
+
   it('clicking the same history entry again reloads it', async () => {
     vi.mocked(listQuestions).mockResolvedValue([q1])
     vi.mocked(getQuestion).mockRejectedValueOnce(new ApiError(502, 'HTTP 502')).mockResolvedValue(stored)

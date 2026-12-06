@@ -225,4 +225,19 @@ describe('DocumentsPage', () => {
       await screen.findByText('No documents yet. Upload a PDF, Word, Markdown or HTML file, or add a URL.'),
     ).toBeInTheDocument()
   })
+
+  it('readOnly hides upload, URL and delete', async () => {
+    list.mockResolvedValue([doc({})])
+    const { unmount } = render(<DocumentsPage readOnly />)
+    expect(await screen.findByText('guide.md')).toBeInTheDocument()
+    expect(screen.queryByLabelText('File')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('URL')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Upload' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Add URL' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument()
+    unmount()
+    list.mockResolvedValue([])
+    render(<DocumentsPage readOnly />)
+    expect(await screen.findByText('No documents yet.')).toBeInTheDocument()
+  })
 })

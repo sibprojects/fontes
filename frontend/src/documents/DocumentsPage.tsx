@@ -10,7 +10,7 @@ function isBusy(doc: DocumentOut): boolean {
   return doc.status === 'queued' || doc.status === 'processing'
 }
 
-export function DocumentsPage() {
+export function DocumentsPage({ readOnly = false }: { readOnly?: boolean }) {
   // null until the first fetch answers, so the empty state does not flash.
   const [docs, setDocs] = useState<DocumentOut[] | null>(null)
   // A failed list fetch and a failed action are kept apart: the next good fetch clears the
@@ -102,6 +102,7 @@ export function DocumentsPage() {
 
   return (
     <section>
+      {!readOnly && (
       <div className="forms">
         <form onSubmit={onUpload}>
           <label>
@@ -128,6 +129,7 @@ export function DocumentsPage() {
           </button>
         </form>
       </div>
+      )}
 
       {error && (
         <p role="alert" className="error">
@@ -135,7 +137,11 @@ export function DocumentsPage() {
         </p>
       )}
 
-      {docs?.length === 0 && <p className="muted">No documents yet. Upload a PDF, Word, Markdown or HTML file, or add a URL.</p>}
+      {docs?.length === 0 && (
+        <p className="muted">
+          {readOnly ? 'No documents yet.' : 'No documents yet. Upload a PDF, Word, Markdown or HTML file, or add a URL.'}
+        </p>
+      )}
 
       {docs && docs.length > 0 && (
         <table className="documents">
@@ -167,9 +173,11 @@ export function DocumentsPage() {
                 </td>
                 <td>{new Date(doc.created_at).toLocaleString()}</td>
                 <td>
-                  <button type="button" disabled={busy} onClick={() => void onDelete(doc)}>
-                    Delete
-                  </button>
+                  {!readOnly && (
+                    <button type="button" disabled={busy} onClick={() => void onDelete(doc)}>
+                      Delete
+                    </button>
+                  )}
                 </td>
               </tr>
             ))}

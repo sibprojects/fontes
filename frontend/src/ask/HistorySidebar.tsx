@@ -8,13 +8,15 @@ type Props = {
   refreshKey: number
   selectedId: string | null
   onSelect: (id: string) => void
+  /** Where the list comes from; the shared list by default. */
+  load?: () => Promise<QuestionSummaryOut[]>
 }
 
 /** After a failed fetch (say, the api is restarting), the list is fetched again this often. */
 export const HISTORY_RETRY_MS = 2000
 
 /** Past questions, newest first (the API's order). */
-export function HistorySidebar({ refreshKey, selectedId, onSelect }: Props) {
+export function HistorySidebar({ refreshKey, selectedId, onSelect, load = listQuestions }: Props) {
   const [questions, setQuestions] = useState<QuestionSummaryOut[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   // Bumped by the retry timer; a new fetch also re-arms the timer if it fails again.
@@ -23,7 +25,7 @@ export function HistorySidebar({ refreshKey, selectedId, onSelect }: Props) {
   useEffect(() => {
     let current = true
     let timer: ReturnType<typeof setTimeout> | undefined
-    listQuestions().then(
+    load().then(
       (fetched) => {
         if (!current) return
         setQuestions(fetched)
@@ -39,7 +41,7 @@ export function HistorySidebar({ refreshKey, selectedId, onSelect }: Props) {
       current = false
       clearTimeout(timer)
     }
-  }, [refreshKey, retry])
+  }, [refreshKey, retry, load])
 
   return (
     <nav className="history" aria-label="History">

@@ -93,4 +93,12 @@ describe('HistorySidebar', () => {
     render(<HistorySidebar refreshKey={0} selectedId={null} onSelect={() => {}} />)
     expect(await screen.findByRole('alert')).toHaveTextContent('HTTP 502')
   })
+
+  it('uses the given loader', async () => {
+    const load = vi.fn().mockResolvedValue([questions[1]])
+    render(<HistorySidebar refreshKey={0} selectedId={null} onSelect={() => {}} load={load} />)
+    expect(await screen.findByText('Older question?')).toBeInTheDocument()
+    expect(load).toHaveBeenCalledTimes(1)
+    expect(list).not.toHaveBeenCalled()
+  })
 })

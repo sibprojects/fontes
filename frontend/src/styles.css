@@ -68,6 +68,15 @@ header {
   margin-bottom: 16px;
 }
 
+.demo-banner {
+  margin: 0 0 12px;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
 .tabs {
   display: flex;
   gap: 4px;
