@@ -32,6 +32,25 @@ describe('AnswerView', () => {
     expect(onFollowUp).toHaveBeenCalledTimes(1)
   })
 
+  it('renders the suggested follow-up button only when given', () => {
+    const onSuggestedFollowUp = vi.fn()
+    const name = 'Ask the follow-up: “And for green tea?”'
+    const { rerender } = render(<AnswerView question="Q?" paragraphs={paragraphs} citations={[]} label="supported" />)
+    expect(screen.queryByRole('button', { name })).not.toBeInTheDocument()
+    rerender(
+      <AnswerView
+        question="Q?"
+        paragraphs={paragraphs}
+        citations={[]}
+        label="supported"
+        suggestedFollowUp="And for green tea?"
+        onSuggestedFollowUp={onSuggestedFollowUp}
+      />,
+    )
+    screen.getByRole('button', { name }).click()
+    expect(onSuggestedFollowUp).toHaveBeenCalledTimes(1)
+  })
+
   it('marks unsupported paragraphs', () => {
     render(<AnswerView question="How?" paragraphs={paragraphs} citations={[citation]} label="partially_supported" />)
     const unsupported = screen.getByText(/It is very fast\./).closest('p')!

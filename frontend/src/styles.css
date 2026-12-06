@@ -338,8 +338,27 @@ table.documents th {
   font-size: 0.9rem;
 }
 
-.follow-up-button {
+.follow-up-button,
+.suggested-follow-up {
   margin-top: 1rem;
+}
+
+.suggested-follow-up {
+  margin-left: 0.5rem;
+}
+
+.suggestions p {
+  margin: 1rem 0 0.25rem;
+  color: var(--muted);
+}
+
+.suggestions ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
 }
 
 .follow-up-chip {

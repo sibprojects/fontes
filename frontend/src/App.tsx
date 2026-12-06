@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { getConfig } from './api/client'
 import { AskPage } from './ask/AskPage'
+import { SUGGESTIONS } from './ask/suggestions'
 import { HistorySidebar } from './ask/HistorySidebar'
 import { loadOwnHistory, rememberQuestion } from './ask/ownHistory'
 import { DemoBanner } from './DemoBanner'
@@ -66,6 +67,7 @@ export default function App() {
           />
           <div className="ask-main">
             <AskPage
+              suggestions={demo ? SUGGESTIONS : undefined}
               historyId={selected?.id ?? null}
               historyLoad={selected?.n ?? 0}
               onAsk={() => {

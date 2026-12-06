@@ -10,10 +10,18 @@ type Props = {
   followsUp?: string | null
   /** Shows a Follow up button that calls this. */
   onFollowUp?: () => void
+  /** A ready-made follow-up question (demo); shown as a button that calls onSuggestedFollowUp. */
+  suggestedFollowUp?: string
+  onSuggestedFollowUp?: () => void
 }
 
 /** A verified answer: the label, each paragraph (unsupported ones highlighted), then the sources. */
-export function AnswerView({ question, paragraphs, citations, label, followsUp, onFollowUp }: Props) {
+export function AnswerView({ question, paragraphs, citations, label,
+  followsUp,
+  onFollowUp,
+  suggestedFollowUp,
+  onSuggestedFollowUp,
+}: Props) {
   return (
     <article className="answer">
       {followsUp && <p className="follows-up">Follow-up to: {followsUp}</p>}
@@ -55,6 +63,11 @@ export function AnswerView({ question, paragraphs, citations, label, followsUp, 
       {onFollowUp && (
         <button type="button" className="follow-up-button" onClick={onFollowUp}>
           Follow up
+        </button>
+      )}
+      {suggestedFollowUp && onSuggestedFollowUp && (
+        <button type="button" className="suggested-follow-up" onClick={onSuggestedFollowUp}>
+          Ask the follow-up: “{suggestedFollowUp}”
         </button>
       )}
     </article>

@@ -259,4 +259,44 @@ describe('AskPage', () => {
       expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     })
   })
+
+  describe('suggestions', () => {
+    const suggestions = [
+      { question: 'What temperature should I use for oolong tea?', followUp: 'And for green tea?' },
+      { question: 'What is the capital of France?' },
+    ]
+
+    it('are shown on an empty page and hidden once an answer is shown', async () => {
+      vi.mocked(ask).mockImplementation(events({ type: 'verdict', verdict }))
+      render(<AskPage suggestions={suggestions} />)
+      expect(screen.getByText('Try one of these:')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'What is the capital of France?' })).toBeInTheDocument()
+      await askQuestion()
+      await screen.findByText('Supported by sources')
+      expect(screen.queryByText('Try one of these:')).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'What is the capital of France?' })).not.toBeInTheDocument()
+    })
+
+    it('clicking a suggestion asks it', async () => {
+      vi.mocked(ask).mockImplementation(events({ type: 'verdict', verdict }))
+      render(<AskPage suggestions={suggestions} />)
+      await userEvent.setup().click(screen.getByRole('button', { name: 'What is the capital of France?' }))
+      expect(ask).toHaveBeenCalledWith('What is the capital of France?', expect.any(AbortSignal), undefined)
+      expect(await screen.findByText('Supported by sources')).toBeInTheDocument()
+    })
+
+    it('the suggested follow-up asks with the answer as parent', async () => {
+      vi.mocked(ask).mockImplementation(events({ type: 'verdict', verdict }))
+      render(<AskPage suggestions={suggestions} />)
+      const user = userEvent.setup()
+      await user.click(screen.getByRole('button', { name: 'What temperature should I use for oolong tea?' }))
+      await user.click(await screen.findByRole('button', { name: 'Ask the follow-up: “And for green tea?”' }))
+      expect(ask).toHaveBeenLastCalledWith('And for green tea?', expect.any(AbortSignal), 'q1')
+    })
+
+    it('no suggestions prop shows nothing', () => {
+      render(<AskPage />)
+      expect(screen.queryByText('Try one of these:')).not.toBeInTheDocument()
+    })
+  })
 })

@@ -4,6 +4,7 @@ import { ask } from '../api/sse'
 import type { Verdict } from '../api/types'
 import { errorText } from '../format'
 import { AnswerView } from './AnswerView'
+import type { Suggestion } from './suggestions'
 
 /** Matches QUESTION_MAX_CHARS on the backend; the API rejects longer ones anyway. */
 const MAX_CHARS = 2000
@@ -13,7 +14,8 @@ type View =
   | { kind: 'idle' }
   | { kind: 'streaming'; question: string; text: string }
   // followsUp: the question this answer follows up on, when known.
-  | { kind: 'answered'; question: string; verdict: Verdict; followsUp?: string | null }
+  // suggestion: the suggested question this answer came from, whose follow-up can be offered.
+  | { kind: 'answered'; question: string; verdict: Verdict; followsUp?: string | null; suggestion?: Suggestion }
   | { kind: 'failed'; question: string; detail: string }
 
 type Props = {
@@ -24,9 +26,14 @@ type Props = {
   /** Called when a new question is sent, so the parent can clear the history selection. */
   onAsk?: () => void
   onAnswered?: (questionId: string) => void
+  /** Questions offered while the page is empty (the demo). */
+  suggestions?: Suggestion[]
 }
 
-export function AskPage({ historyId = null, historyLoad = 0, onAsk, onAnswered }: Props) {
+/** What to ask when it is not simply the box and the follow-up chip. */
+type Asked = { question: string; parent: { id: string; question: string } | null; suggestion?: Suggestion }
+
+export function AskPage({ historyId = null, historyLoad = 0, onAsk, onAnswered, suggestions }: Props) {
   const [question, setQuestion] = useState('')
   const [view, setView] = useState<View>({ kind: 'idle' })
   // The stored question the next one follows up on, shown as a chip above the box.
@@ -77,12 +84,13 @@ export function AskPage({ historyId = null, historyLoad = 0, onAsk, onAnswered }
 
   const streaming = view.kind === 'streaming'
 
-  async function submit() {
-    const asked = question.trim()
+  async function submit(override?: Asked) {
+    const asked = (override ? override.question : question).trim()
     if (!asked || streaming) return
     const current = new AbortController()
     controller.current = current
-    const parent = followUp
+    const parent = override ? override.parent : followUp
+    const suggestion = override?.suggestion
     onAsk?.()
     setView({ kind: 'streaming', question: asked, text: '' })
     try {
@@ -90,7 +98,13 @@ export function AskPage({ historyId = null, historyLoad = 0, onAsk, onAnswered }
         if (event.type === 'token') {
           setView((v) => (v.kind === 'streaming' ? { ...v, text: v.text + event.text } : v))
         } else if (event.type === 'verdict') {
-          setView({ kind: 'answered', question: asked, verdict: event.verdict, followsUp: parent?.question })
+          setView({
+            kind: 'answered',
+            question: asked,
+            verdict: event.verdict,
+            followsUp: parent?.question,
+            suggestion,
+          })
           // Kept on a failure, so the same follow-up can be asked again.
           if (parent) setFollowUp((f) => (f === parent ? null : f))
           onAnswered?.(event.verdict.question_id)
@@ -106,6 +120,12 @@ export function AskPage({ historyId = null, historyLoad = 0, onAsk, onAnswered }
   function onSubmit(event: FormEvent) {
     event.preventDefault()
     void submit()
+  }
+
+  function askSuggested(asked: Asked) {
+    setQuestion(asked.question)
+    setFollowUp(null)
+    void submit(asked)
   }
 
   function startFollowUp(id: string, asked: string) {
@@ -149,6 +169,21 @@ export function AskPage({ historyId = null, historyLoad = 0, onAsk, onAnswered }
         </button>
       </form>
 
+      {suggestions && suggestions.length > 0 && (view.kind === 'idle' || view.kind === 'failed') && (
+        <div className="suggestions">
+          <p>Try one of these:</p>
+          <ul>
+            {suggestions.map((s) => (
+              <li key={s.question}>
+                <button type="button" onClick={() => askSuggested({ question: s.question, parent: null, suggestion: s })}>
+                  {s.question}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
       {/* Screen readers announce the answer once it settles, not every streamed token. */}
       <div aria-live="polite" aria-busy={streaming}>
         {view.kind === 'streaming' && (
@@ -167,6 +202,13 @@ export function AskPage({ historyId = null, historyLoad = 0, onAsk, onAnswered }
             label={view.verdict.label}
             followsUp={view.followsUp}
             onFollowUp={() => startFollowUp(view.verdict.question_id, view.question)}
+            suggestedFollowUp={view.suggestion?.followUp}
+            onSuggestedFollowUp={() => {
+              const followUp = view.suggestion?.followUp
+              if (followUp) {
+                askSuggested({ question: followUp, parent: { id: view.verdict.question_id, question: view.question } })
+              }
+            }}
           />
         )}
 
