@@ -177,6 +177,18 @@ Or put both lines in a `.env` file next to `docker-compose.yml`. No code changes
 - **Refusals.** If the model declines a question, the API falls back server-side to another Claude model (`fallbacks: "default"`). If that one declines too, the answer ends with an `error` event.
 - **Errors** such as a wrong key (`HTTP 401`, naming `ANTHROPIC_API_KEY`) or an overloaded API (`HTTP 529`) end the answer with an `error` event that carries the status and Claude's message.
 
+## Public demo
+
+`DEMO_MODE=true` turns the app into a read-only public demo, for a server that anyone can open:
+
+- **Documents are read-only.** Uploading, adding a URL and deleting are refused with `403`; the Documents tab only lists. The sample documents are loaded once by `python -m fontes.seed`.
+- **Limits on asking.** Each visitor (by IP address) gets `DEMO_IP_PER_MINUTE` (10) and `DEMO_IP_PER_DAY` (60) questions, and all visitors together `DEMO_DAILY_QUESTIONS` (300) per day. The daily cap is reserved before Claude is called, so it also caps the bill.
+- **Private history.** Each visitor sees only their own questions (kept in the browser), and `GET /questions` is refused. The server deletes questions after `DEMO_RETENTION_DAYS` (7).
+- **Claude only.** `DEMO_MODE` needs `LLM_PROVIDER=claude`. The demo overlay uses `claude-haiku-5-5` with questions up to 500 characters.
+- **The page** shows a banner and suggested questions.
+
+`docker-compose.demo.yml` adds Caddy for HTTPS, publishes no port but Caddy's, and requires passwords. The runbook is [docs/deploy.md](docs/deploy.md).
+
 ## Frontend
 
 The web UI in `frontend/` is a small React + TypeScript app built with Vite. It has three areas:

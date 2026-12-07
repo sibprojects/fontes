@@ -26,7 +26,7 @@ What the owner most wants to show: **architecture**, plus **queues and backgroun
 ## Non-goals
 
 - Authentication, users, or multi-tenancy. There is one shared space.
-- Production deployment or hosting. The app runs locally only.
+- Production hosting. The app runs locally; the one exception is the read-only public demo (M11, see its design).
 - Scanned PDFs and OCR.
 - A polished, design-heavy frontend.
 

@@ -1,0 +1,128 @@
+"""The public-demo overlay: only Caddy is exposed, the api runs the demo on Haiku."""
+
+import re
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+ROOT = Path(__file__).resolve().parents[2]
+OVERLAY = ROOT / "docker-compose.demo.yml"
+CADDYFILE = ROOT / "deploy" / "Caddyfile"
+ENV_EXAMPLE = ROOT / ".env.demo.example"
+
+
+class _Loader(yaml.SafeLoader):
+    """Accepts Compose's `!reset` and `!override` tags by keeping the node's value."""
+
+
+def _keep_value(loader: yaml.SafeLoader, node: yaml.Node) -> Any:
+    if isinstance(node, yaml.SequenceNode):
+        return loader.construct_sequence(node)
+    if isinstance(node, yaml.MappingNode):
+        return loader.construct_mapping(node)
+    return loader.construct_scalar(node)  # type: ignore[arg-type]
+
+
+_Loader.add_constructor("!reset", _keep_value)
+_Loader.add_constructor("!override", _keep_value)
+
+
+def _services() -> dict[str, dict[str, Any]]:
+    doc = yaml.load(OVERLAY.read_text(encoding="utf-8"), Loader=_Loader)  # noqa: S506
+    services: dict[str, dict[str, Any]] = doc["services"]
+    return services
+
+
+def test_only_caddy_publishes_ports() -> None:
+    services = _services()
+    for name in ("postgres", "rabbitmq", "ollama", "api", "frontend"):
+        assert services[name]["ports"] == [], name
+    assert "!reset []" in OVERLAY.read_text(encoding="utf-8")
+    caddy = services["caddy"]
+    assert caddy["image"] == "caddy:2.10"
+    assert caddy["ports"] == ["${DEMO_HTTP_PORT:-80}:80", "${DEMO_HTTPS_PORT:-443}:443"]
+    assert "./deploy/Caddyfile:/etc/caddy/Caddyfile:ro" in caddy["volumes"]
+    assert caddy["restart"] == "unless-stopped"
+    assert caddy["depends_on"]["frontend"]["condition"] == "service_healthy"
+    assert caddy["environment"]["DEMO_DOMAIN"] == "${DEMO_DOMAIN:?set it in .env}"
+
+
+def test_api_runs_the_demo_on_haiku() -> None:
+    env = _services()["api"]["environment"]
+    assert env["DEMO_MODE"] == "true"
+    assert env["LLM_PROVIDER"] == "claude"
+    assert env["ANTHROPIC_API_KEY"] == "${ANTHROPIC_API_KEY:?set it in .env}"
+    assert env["CLAUDE_MODEL"] == "claude-haiku-5-5"
+    assert env["CLAUDE_EFFORT"] == "low"
+    assert env["CLAUDE_MAX_TOKENS"] == "4000"
+    assert env["QUESTION_MAX_CHARS"] == "500"
+    assert env["DEMO_DAILY_QUESTIONS"] == "${DEMO_DAILY_QUESTIONS:-300}"
+
+
+def test_passwords_are_required() -> None:
+    services = _services()
+    assert services["postgres"]["environment"]["POSTGRES_PASSWORD"] == (
+        "${POSTGRES_PASSWORD:?set it in .env}"
+    )
+    assert services["rabbitmq"]["environment"]["RABBITMQ_DEFAULT_PASS"] == (
+        "${RABBITMQ_PASSWORD:?set it in .env}"
+    )
+    for name in ("migrate", "api", "worker", "seed"):
+        env = services[name]["environment"]
+        assert "${POSTGRES_PASSWORD:?set it in .env}" in env["DATABASE_URL"], name
+        if name != "migrate":
+            assert "${RABBITMQ_PASSWORD:?set it in .env}" in env["RABBITMQ_URL"], name
+
+
+def test_seed_mounts_the_samples_read_only() -> None:
+    seed = _services()["seed"]
+    assert seed["image"] == "fontes-backend"
+    assert seed["command"] == ["python", "-m", "fontes.seed", "/samples"]
+    assert "./docs/samples:/samples:ro" in seed["volumes"]
+    assert "uploads:/data/uploads" in seed["volumes"]
+    assert seed["environment"]["STORAGE_DIR"] == "/data/uploads"
+    assert seed["restart"] == "no"
+    assert seed["depends_on"]["migrate"]["condition"] == "service_completed_successfully"
+    assert seed["depends_on"]["rabbitmq"]["condition"] == "service_healthy"
+
+
+def test_chat_model_is_never_pulled() -> None:
+    assert _services()["ollama-pull-chat"]["profiles"] == ["never"]
+
+
+def test_every_service_has_a_memory_limit() -> None:
+    services = _services()
+    for name in (
+        "postgres",
+        "rabbitmq",
+        "ollama",
+        "migrate",
+        "api",
+        "worker",
+        "frontend",
+        "caddy",
+        "seed",
+    ):
+        assert re.fullmatch(r"\d+[mg]", str(services[name]["mem_limit"])), name
+
+
+def test_caddy_does_not_trust_forwarded_headers_and_streams() -> None:
+    text = CADDYFILE.read_text(encoding="utf-8")
+    assert "trusted_proxies" not in text
+    assert "flush_interval -1" in text
+    assert "{$DEMO_DOMAIN}" in text
+    assert "reverse_proxy frontend:80" in text
+
+
+def test_env_example_holds_no_secret() -> None:
+    text = ENV_EXAMPLE.read_text(encoding="utf-8")
+    assert not re.search(r"sk-ant-.{4}", text)
+    for name in (
+        "DEMO_DOMAIN",
+        "ANTHROPIC_API_KEY",
+        "POSTGRES_PASSWORD",
+        "RABBITMQ_PASSWORD",
+        "DEMO_DAILY_QUESTIONS",
+    ):
+        assert re.search(rf"^{name}=", text, re.M), name

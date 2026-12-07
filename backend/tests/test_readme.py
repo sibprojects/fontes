@@ -96,3 +96,10 @@ def test_readme_shows_the_follow_up_button() -> None:
 def test_readme_question_rows_list_follow_up_of() -> None:
     text = README.read_text(encoding="utf-8")
     assert '`[{"id", "question", "label", "follow_up_of", "created_at"}]`' in text
+
+
+def test_readme_points_to_the_deploy_runbook() -> None:
+    text = README.read_text(encoding="utf-8")
+    section = text.split("## Public demo", 1)[1].split("\n## ", 1)[0]
+    assert "(docs/deploy.md)" in section
+    assert (README.parent / "docs" / "deploy.md").exists()

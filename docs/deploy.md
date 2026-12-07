@@ -1,0 +1,31 @@
+# Deploying the public demo
+
+The demo is `docker-compose.yml` plus `docker-compose.demo.yml`: Caddy serves HTTPS, the app is read-only, and Claude Haiku answers. Nothing here is needed to run Fontes locally.
+
+## Steps
+
+1. **A server.** A VPS with x86, 4 to 8 GB of RAM, and Docker with Compose 2.24 or later (the overlay uses `!reset`).
+2. **DNS.** An A record for your domain pointing at the server. Ports 80 and 443 must be open: Caddy needs them to get its certificate.
+3. **The code and the settings.** On the server:
+
+   ```bash
+   git clone https://github.com/sibprojects/fontes.git && cd fontes
+   cp .env.demo.example .env
+   ```
+
+   Edit `.env`: the domain, your Anthropic key and two passwords (letters and digits only, they go into URLs). The key never leaves the server and `.env` is not committed.
+4. **Start it.**
+
+   ```bash
+   docker compose -f docker-compose.yml -f docker-compose.demo.yml up -d
+   ```
+
+   The first start downloads the embedding model bge-m3 (about 1.2 GB) and builds the images, so it takes a while. The chat model is not downloaded: Claude answers.
+5. **Check.** `docker compose -f docker-compose.yml -f docker-compose.demo.yml logs seed` should show the two sample documents as `seeded`. Then open `https://<your domain>`: the banner, the suggested questions and both documents as `ready`.
+6. **Set a spend limit.** In the Anthropic Console, put a monthly spend limit on the workspace that holds the key. `DEMO_DAILY_QUESTIONS` caps the questions per day, but the limit is the hard stop.
+7. **Update.** `git pull`, then the same command with `--build` added (`up -d --build`). It rebuilds `migrate` and `frontend`; `seed` runs again and adds nothing.
+8. **Backups.** None needed: the demo holds no data worth keeping. Questions are deleted after `DEMO_RETENTION_DAYS`.
+
+## Why Caddy must stay as it is
+
+In demo mode the api takes the first `X-Forwarded-For` entry as the visitor's address, to apply the per-visitor limits. nginx in the `frontend` container appends to the header it receives, so that is safe only if the first entry is real. Caddy, with no `trusted_proxies` in `deploy/Caddyfile`, replaces any `X-Forwarded-For` a visitor sends with the address it saw. Do not add `trusted_proxies`, and do not put another proxy in front of Caddy without rethinking this.

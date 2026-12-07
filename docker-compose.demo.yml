@@ -1,0 +1,101 @@
+# The public demo: docker-compose.yml plus Caddy (HTTPS), no published ports except Caddy's,
+# required passwords, the api in demo mode on Claude Haiku, and the sample documents seeded.
+# Use: docker compose -f docker-compose.yml -f docker-compose.demo.yml up -d
+# Needs Compose 2.24 or later (`!reset`). See docs/deploy.md.
+services:
+  postgres:
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set it in .env}
+    ports: !reset []
+    mem_limit: 256m
+
+  rabbitmq:
+    environment:
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?set it in .env}
+    ports: !reset []
+    mem_limit: 384m
+
+  ollama:
+    ports: !reset []
+    mem_limit: 3584m
+
+  # The one-shot bge-m3 download.
+  ollama-pull:
+    mem_limit: 512m
+
+  # Claude answers, so the chat model is never downloaded: this service does not start.
+  ollama-pull-chat:
+    profiles: ["never"]
+
+  migrate:
+    environment:
+      DATABASE_URL: postgresql+asyncpg://fontes:${POSTGRES_PASSWORD:?set it in .env}@postgres:5432/fontes
+    mem_limit: 384m
+
+  api:
+    environment:
+      DATABASE_URL: postgresql+asyncpg://fontes:${POSTGRES_PASSWORD:?set it in .env}@postgres:5432/fontes
+      RABBITMQ_URL: amqp://fontes:${RABBITMQ_PASSWORD:?set it in .env}@rabbitmq:5672/
+      DEMO_MODE: "true"
+      LLM_PROVIDER: claude
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:?set it in .env}
+      CLAUDE_MODEL: claude-haiku-5-5
+      CLAUDE_EFFORT: low
+      CLAUDE_MAX_TOKENS: "4000"
+      QUESTION_MAX_CHARS: "500"
+      DEMO_DAILY_QUESTIONS: ${DEMO_DAILY_QUESTIONS:-300}
+    ports: !reset []
+    mem_limit: 384m
+
+  worker:
+    environment:
+      DATABASE_URL: postgresql+asyncpg://fontes:${POSTGRES_PASSWORD:?set it in .env}@postgres:5432/fontes
+      RABBITMQ_URL: amqp://fontes:${RABBITMQ_PASSWORD:?set it in .env}@rabbitmq:5672/
+    mem_limit: 384m
+
+  # One-shot: uploads the sample documents once (a rerun adds nothing), then exits.
+  seed:
+    image: fontes-backend
+    command: ["python", "-m", "fontes.seed", "/samples"]
+    restart: "no"
+    environment:
+      DATABASE_URL: postgresql+asyncpg://fontes:${POSTGRES_PASSWORD:?set it in .env}@postgres:5432/fontes
+      RABBITMQ_URL: amqp://fontes:${RABBITMQ_PASSWORD:?set it in .env}@rabbitmq:5672/
+      STORAGE_DIR: /data/uploads
+    volumes:
+      - ./docs/samples:/samples:ro
+      - uploads:/data/uploads
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      rabbitmq:
+        condition: service_healthy
+    mem_limit: 384m
+
+  frontend:
+    ports: !reset []
+    mem_limit: 64m
+
+  # HTTPS in front of everything. It gets its certificate for DEMO_DOMAIN by itself. It has no
+  # trusted_proxies, so it replaces any X-Forwarded-For a visitor sends: the api reads the
+  # first entry as the visitor's address.
+  caddy:
+    image: caddy:2.10
+    restart: unless-stopped
+    ports:
+      - "${DEMO_HTTP_PORT:-80}:80"
+      - "${DEMO_HTTPS_PORT:-443}:443"
+    environment:
+      DEMO_DOMAIN: ${DEMO_DOMAIN:?set it in .env}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      frontend:
+        condition: service_healthy
+    mem_limit: 64m
+
+volumes:
+  caddy_data:
+  caddy_config:
