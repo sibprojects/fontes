@@ -7,16 +7,19 @@ services:
     environment:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set it in .env}
     ports: !reset []
+    restart: unless-stopped
     mem_limit: 256m
 
   rabbitmq:
     environment:
       RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?set it in .env}
     ports: !reset []
+    restart: unless-stopped
     mem_limit: 384m
 
   ollama:
     ports: !reset []
+    restart: unless-stopped
     mem_limit: 3584m
 
   # The one-shot bge-m3 download.

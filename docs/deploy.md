@@ -4,7 +4,7 @@ The demo is `docker-compose.yml` plus `docker-compose.demo.yml`: Caddy serves HT
 
 ## Steps
 
-1. **A server.** A VPS with x86, 4 to 8 GB of RAM, and Docker with Compose 2.24 or later (the overlay uses `!reset`).
+1. **A server.** A VPS with x86 and 8 GB of RAM (4 GB is tight: the embedding model alone uses about 2.4 GiB, and the whole demo about 2.9 GiB), and Docker with Compose 2.24 or later (the overlay uses `!reset`).
 2. **DNS.** An A record for your domain pointing at the server. Ports 80 and 443 must be open: Caddy needs them to get its certificate.
 3. **The code and the settings.** On the server:
 
@@ -13,7 +13,7 @@ The demo is `docker-compose.yml` plus `docker-compose.demo.yml`: Caddy serves HT
    cp .env.demo.example .env
    ```
 
-   Edit `.env`: the domain, your Anthropic key and two passwords (letters and digits only, they go into URLs). The key never leaves the server and `.env` is not committed.
+   Edit `.env`: the domain, your Anthropic key and two passwords (letters and digits only, they go into URLs). The key never leaves the server and `.env` is not committed. The passwords apply only when the Postgres and RabbitMQ volumes are first created; changing them later needs `down -v` (add the same `-f` files), which wipes the demo data, harmless because `seed` loads it again on the next `up`.
 4. **Start it.**
 
    ```bash

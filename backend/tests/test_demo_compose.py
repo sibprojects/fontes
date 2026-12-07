@@ -126,3 +126,18 @@ def test_env_example_holds_no_secret() -> None:
         "DEMO_DAILY_QUESTIONS",
     ):
         assert re.search(rf"^{name}=", text, re.M), name
+
+
+def test_long_running_services_restart_and_one_shots_do_not() -> None:
+    services = _services()
+    base = yaml.load((ROOT / "docker-compose.yml").read_text(encoding="utf-8"), Loader=_Loader)
+
+    def restart(name: str) -> str | None:
+        merged = {**base["services"].get(name, {}), **services.get(name, {})}
+        value: str | None = merged.get("restart")
+        return value
+
+    for name in ("postgres", "rabbitmq", "ollama", "api", "worker", "frontend", "caddy"):
+        assert restart(name) == "unless-stopped", name
+    for name in ("migrate", "ollama-pull", "ollama-pull-chat", "seed"):
+        assert restart(name) in (None, "no"), name
