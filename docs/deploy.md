@@ -5,7 +5,7 @@ The demo is `docker-compose.yml` plus `docker-compose.demo.yml`: Caddy serves HT
 ## Steps
 
 1. **A server.** A VPS with x86 and 8 GB of RAM (4 GB is tight: the embedding model alone uses about 2.4 GiB, and the whole demo about 2.9 GiB), and Docker with Compose 2.24 or later (the overlay uses `!reset`).
-2. **DNS.** An A record for your domain pointing at the server. Ports 80 and 443 must be open: Caddy needs them to get its certificate.
+2. **DNS.** An A record for your domain pointing at the server, and no AAAA record: Docker's userland proxy hides an IPv6 visitor's address behind the gateway address, so all IPv6 visitors would share one per-visitor bucket. Ports 80 and 443 must be open: Caddy needs them to get its certificate.
 3. **The code and the settings.** On the server:
 
    ```bash
@@ -13,7 +13,7 @@ The demo is `docker-compose.yml` plus `docker-compose.demo.yml`: Caddy serves HT
    cp .env.demo.example .env
    ```
 
-   Edit `.env`: the domain, your Anthropic key and two passwords (letters and digits only, they go into URLs). The key never leaves the server and `.env` is not committed. The passwords apply only when the Postgres and RabbitMQ volumes are first created; changing them later needs `down -v` (add the same `-f` files), which wipes the demo data, harmless because `seed` loads it again on the next `up`.
+   Edit `.env`: the domain, your Anthropic key and two passwords (letters and digits only, they go into URLs). The key never leaves the server and `.env` is not committed. The passwords apply only when the Postgres and RabbitMQ volumes are first created; changing them later needs `down -v` (add the same `-f` files), which wipes the demo data, harmless because `seed` loads it again on the next `up`. It also wipes the `ollama` volume, so bge-m3 (about 1.2 GB) is downloaded again on that `up`.
 4. **Start it.**
 
    ```bash
@@ -22,8 +22,10 @@ The demo is `docker-compose.yml` plus `docker-compose.demo.yml`: Caddy serves HT
 
    The first start downloads the embedding model bge-m3 (about 1.2 GB) and builds the images, so it takes a while. The chat model is not downloaded: Claude answers.
 5. **Check.** `docker compose -f docker-compose.yml -f docker-compose.demo.yml logs seed` should show the two sample documents as `seeded`. Then open `https://<your domain>`: the banner, the suggested questions and both documents as `ready`.
-6. **Set a spend limit.** In the Anthropic Console, put a monthly spend limit on the workspace that holds the key. `DEMO_DAILY_QUESTIONS` caps the questions per day, but the limit is the hard stop.
+6. **Set a spend limit.** In the Anthropic Console, put a monthly spend limit on the workspace that holds the key. `DEMO_DAILY_QUESTIONS` caps the questions per day, but the limit is the hard stop. Claude Haiku 5.5 costs $0.10 per million input tokens and $0.50 per million output tokens. A typical question is about 3-5K input and a few hundred output tokens, roughly $0.001. The worst case per question is `CLAUDE_MAX_TOKENS` (4000) output tokens, $0.002, plus about 10K input tokens with follow-up history, $0.001: $0.003. Times `DEMO_DAILY_QUESTIONS` (300) that is $0.60 + $0.30, about $1 a day and about $30 a month at most. Size the monthly limit accordingly, for example $10 to $30.
 7. **Update.** `git pull`, then the same command with `--build` added (`up -d --build`). It rebuilds `migrate` and `frontend`; `seed` runs again and adds nothing.
+
+   Seeding skips a file whose content is already there (by content hash), not by name. If a sample is edited, the next `up` adds the new version next to the old one. To replace a sample, delete the old document, for example with `down -v` and `up`.
 8. **Backups.** None needed: the demo holds no data worth keeping. Questions are deleted after `DEMO_RETENTION_DAYS`.
 
 ## Why Caddy must stay as it is

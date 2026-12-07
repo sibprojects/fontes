@@ -79,12 +79,14 @@ async def test_config_reports_the_mode(env: Env, demo: AsyncClient) -> None:
         "demo": True,
         "provider": "fake",
         "model": FakeLLM.model,
+        "question_max_chars": 2000,
     }
     async for client in _client(env, False):
         assert (await client.get("/config")).json() == {
             "demo": False,
             "provider": "fake",
             "model": FakeLLM.model,
+            "question_max_chars": 2000,
         }
 
 

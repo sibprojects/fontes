@@ -87,6 +87,11 @@ def test_seed_mounts_the_samples_read_only() -> None:
     assert seed["depends_on"]["rabbitmq"]["condition"] == "service_healthy"
 
 
+def test_embedding_model_stays_loaded() -> None:
+    # Ollama unloads a model after 5 idle minutes; a visitor must not wait for bge-m3 to reload.
+    assert _services()["ollama"]["environment"]["OLLAMA_KEEP_ALIVE"] == "-1"
+
+
 def test_chat_model_is_never_pulled() -> None:
     assert _services()["ollama-pull-chat"]["profiles"] == ["never"]
 

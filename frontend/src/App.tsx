@@ -7,7 +7,10 @@ import { loadOwnHistory, rememberQuestion } from './ask/ownHistory'
 import { DemoBanner } from './DemoBanner'
 import { DocumentsPage } from './documents/DocumentsPage'
 
-type Tab = 'documents' | 'ask'
+/** Pauses before the second and third attempt at /config. */
+const CONFIG_RETRY_MS = [500, 1000]
+
+type Tab ='documents' | 'ask'
 
 /** A click on a history entry. `n` is new on every click, so clicking the same entry again
  * (say, after it failed to load) loads it again. */
@@ -22,19 +25,33 @@ export default function App() {
   const [historyKey, setHistoryKey] = useState(0)
   // null until /config answers; a failed request means a normal, non-demo app.
   const [demo, setDemo] = useState<boolean | null>(null)
+  // The longest question the API takes; undefined until /config answers (AskPage's default).
+  const [maxChars, setMaxChars] = useState<number | undefined>(undefined)
 
   useEffect(() => {
     let current = true
-    getConfig().then(
-      (config) => {
-        if (!current) return
-        if (config.demo) setTab('ask')
-        setDemo(config.demo)
-      },
-      () => current && setDemo(false),
-    )
+    let timer: ReturnType<typeof setTimeout> | undefined
+    // A transient failure (a 502 while the api restarts) must not turn the demo into the
+    // normal app, so /config is tried a few times, with growing pauses, before giving up.
+    const load = (attempt: number) => {
+      getConfig().then(
+        (config) => {
+          if (!current) return
+          if (config.demo) setTab('ask')
+          setMaxChars(config.question_max_chars)
+          setDemo(config.demo)
+        },
+        () => {
+          if (!current) return
+          if (attempt >= CONFIG_RETRY_MS.length) setDemo(false)
+          else timer = setTimeout(() => load(attempt + 1), CONFIG_RETRY_MS[attempt])
+        },
+      )
+    }
+    load(0)
     return () => {
       current = false
+      clearTimeout(timer)
     }
   }, [])
 
@@ -68,6 +85,7 @@ export default function App() {
           <div className="ask-main">
             <AskPage
               suggestions={demo ? SUGGESTIONS : undefined}
+              maxChars={maxChars}
               historyId={selected?.id ?? null}
               historyLoad={selected?.n ?? 0}
               onAsk={() => {

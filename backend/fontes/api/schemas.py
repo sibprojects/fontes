@@ -39,6 +39,7 @@ class ConfigOut(BaseModel):
     demo: bool
     provider: str
     model: str
+    question_max_chars: int
 
 
 class UrlIn(BaseModel):

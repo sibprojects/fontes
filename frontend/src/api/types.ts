@@ -74,4 +74,4 @@ export type AskEvent =
   | { type: 'verdict'; verdict: Verdict }
   | { type: 'error'; detail: string }
 
-export type ConfigOut = { demo: boolean; provider: string; model: string }
+export type ConfigOut = { demo: boolean; provider: string; model: string; question_max_chars: number }

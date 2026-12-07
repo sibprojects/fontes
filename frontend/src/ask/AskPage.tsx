@@ -6,8 +6,9 @@ import { errorText } from '../format'
 import { AnswerView } from './AnswerView'
 import type { Suggestion } from './suggestions'
 
-/** Matches QUESTION_MAX_CHARS on the backend; the API rejects longer ones anyway. */
-const MAX_CHARS = 2000
+/** The default of QUESTION_MAX_CHARS on the backend, used until /config says otherwise; the API
+ * rejects longer questions anyway. */
+const DEFAULT_MAX_CHARS = 2000
 
 // One union instead of several flags, so that, say, "streaming" with a verdict cannot exist.
 type View =
@@ -28,12 +29,14 @@ type Props = {
   onAnswered?: (questionId: string) => void
   /** Questions offered while the page is empty (the demo). */
   suggestions?: Suggestion[]
+  /** The longest question the API accepts (from /config). */
+  maxChars?: number
 }
 
 /** What to ask when it is not simply the box and the follow-up chip. */
 type Asked = { question: string; parent: { id: string; question: string } | null; suggestion?: Suggestion }
 
-export function AskPage({ historyId = null, historyLoad = 0, onAsk, onAnswered, suggestions }: Props) {
+export function AskPage({ historyId = null, historyLoad = 0, onAsk, onAnswered, suggestions, maxChars = DEFAULT_MAX_CHARS }: Props) {
   const [question, setQuestion] = useState('')
   const [view, setView] = useState<View>({ kind: 'idle' })
   // The stored question the next one follows up on, shown as a chip above the box.
@@ -158,7 +161,7 @@ export function AskPage({ historyId = null, historyLoad = 0, onAsk, onAnswered, 
           ref={box}
           id="question"
           rows={3}
-          maxLength={MAX_CHARS}
+          maxLength={maxChars}
           placeholder="Ask about your documents (Ctrl+Enter to send)"
           value={question}
           onChange={(e) => setQuestion(e.target.value)}

@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react'
+import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError, getConfig, getQuestion, listDocuments, listQuestions } from './api/client'
@@ -62,12 +62,17 @@ async function openAsk() {
   return user
 }
 
-const demoConfig = { demo: true, provider: 'anthropic', model: 'claude-haiku' }
+const demoConfig = { demo: true, provider: 'anthropic', model: 'claude-haiku', question_max_chars: 2000 }
 
 beforeEach(() => {
   vi.resetAllMocks()
   localStorage.clear()
-  vi.mocked(getConfig).mockResolvedValue({ demo: false, provider: 'ollama', model: 'qwen2.5:7b' })
+  vi.mocked(getConfig).mockResolvedValue({
+    demo: false,
+    provider: 'ollama',
+    model: 'qwen2.5:7b',
+    question_max_chars: 2000,
+  })
   vi.mocked(listDocuments).mockResolvedValue([])
   vi.mocked(listQuestions).mockResolvedValue([])
 })
@@ -93,11 +98,49 @@ describe('App', () => {
     expect(screen.getByLabelText('File')).toBeInTheDocument()
   })
 
-  it('a failed config loads the normal app', async () => {
-    vi.mocked(getConfig).mockRejectedValue(new ApiError(502, 'HTTP 502'))
+  it('a transient config failure is retried and the demo still shows', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      vi.mocked(getConfig).mockRejectedValueOnce(new ApiError(502, 'HTTP 502')).mockResolvedValue(demoConfig)
+      render(<App />)
+      expect(await screen.findByRole('note')).toHaveTextContent(/Demo of Fontes/)
+      expect(getConfig).toHaveBeenCalledTimes(2)
+      expect(screen.getByRole('button', { name: 'Ask', pressed: true })).toBeInTheDocument()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('a config that keeps failing falls back to the normal app after three tries', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      vi.mocked(getConfig).mockRejectedValue(new ApiError(502, 'HTTP 502'))
+      render(<App />)
+      await act(() => vi.advanceTimersByTimeAsync(1500))
+      expect(await screen.findByRole('button', { name: 'Documents', pressed: true })).toBeInTheDocument()
+      expect(getConfig).toHaveBeenCalledTimes(3)
+      expect(screen.queryByRole('note')).not.toBeInTheDocument()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('the question box takes its limit from the config', async () => {
+    vi.mocked(getConfig).mockResolvedValue({ ...demoConfig, question_max_chars: 500 })
     render(<App />)
-    expect(await screen.findByRole('button', { name: 'Documents', pressed: true })).toBeInTheDocument()
-    expect(screen.queryByRole('note')).not.toBeInTheDocument()
+    expect(await screen.findByLabelText('Question')).toHaveAttribute('maxlength', '500')
+  })
+
+  it('the question box keeps the default limit when the config is unavailable', async () => {
+    vi.mocked(getConfig).mockRejectedValue(new ApiError(502, 'HTTP 502'))
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      render(<App />)
+      await act(() => vi.advanceTimersByTimeAsync(1500))
+      expect(await screen.findByLabelText('Question')).toHaveAttribute('maxlength', '2000')
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('an answered question is remembered', async () => {
