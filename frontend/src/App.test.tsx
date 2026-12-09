@@ -91,6 +91,25 @@ describe('App', () => {
     expect(listQuestions).not.toHaveBeenCalled()
   })
 
+  it('banner names a local model', async () => {
+    vi.mocked(getConfig).mockResolvedValue({ ...demoConfig, provider: 'ollama', model: 'qwen2.5:3b' })
+    render(<App />)
+    const note = await screen.findByRole('note')
+    expect(note).toHaveTextContent(
+      "Questions are answered by qwen2.5:3b, a small open model running on this server's CPU, so an answer takes up to a minute.",
+    )
+    expect(note).toHaveTextContent('Source on GitHub')
+    expect(note).not.toHaveTextContent('Claude')
+  })
+
+  it('banner names a claude model', async () => {
+    vi.mocked(getConfig).mockResolvedValue({ ...demoConfig, provider: 'claude', model: 'claude-haiku-5-5' })
+    render(<App />)
+    const note = await screen.findByRole('note')
+    expect(note).toHaveTextContent('Questions are answered by claude-haiku-5-5.')
+    expect(note).not.toHaveTextContent('CPU')
+  })
+
   it('outside demo nothing changes', async () => {
     render(<App />)
     expect(await screen.findByRole('button', { name: 'Documents', pressed: true })).toBeInTheDocument()

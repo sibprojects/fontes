@@ -27,6 +27,8 @@ export default function App() {
   const [demo, setDemo] = useState<boolean | null>(null)
   // The longest question the API takes; undefined until /config answers (AskPage's default).
   const [maxChars, setMaxChars] = useState<number | undefined>(undefined)
+  // The model that answers, for the demo banner.
+  const [model, setModel] = useState<{ provider: string; name: string } | null>(null)
 
   useEffect(() => {
     let current = true
@@ -39,6 +41,7 @@ export default function App() {
           if (!current) return
           if (config.demo) setTab('ask')
           setMaxChars(config.question_max_chars)
+          setModel({ provider: config.provider, name: config.model })
           setDemo(config.demo)
         },
         () => {
@@ -58,7 +61,7 @@ export default function App() {
   // Both pages stay mounted and are only hidden, so switching tabs keeps their state.
   return (
     <div className="app">
-      {demo && <DemoBanner />}
+      {demo && model && <DemoBanner provider={model.provider} model={model.name} />}
       <header>
         <h1>Fontes</h1>
         <nav className="tabs">

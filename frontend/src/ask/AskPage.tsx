@@ -193,7 +193,11 @@ export function AskPage({ historyId = null, historyLoad = 0, onAsk, onAnswered, 
           <article className="answer provisional">
             <h2 className="question">{view.question}</h2>
             <span className="label label-verifying">verifying…</span>
-            <p className="paragraph">{view.text}</p>
+            {view.text === '' ? (
+              <p className="muted">Waiting for the model…</p>
+            ) : (
+              <p className="paragraph">{view.text}</p>
+            )}
           </article>
         )}
 

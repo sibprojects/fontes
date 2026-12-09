@@ -76,6 +76,27 @@ describe('AskPage', () => {
     expect(onAnswered).toHaveBeenCalledWith('q1')
   })
 
+  it('shows a waiting line until the first token', async () => {
+    let first!: () => void
+    const gate1 = new Promise<void>((resolve) => (first = resolve))
+    let release!: () => void
+    const gate2 = new Promise<void>((resolve) => (release = resolve))
+    vi.mocked(ask).mockImplementation(async function* () {
+      await gate1
+      yield { type: 'token', text: 'Run it' }
+      await gate2
+      yield { type: 'verdict', verdict }
+    })
+    render(<AskPage onAnswered={vi.fn()} />)
+    await askQuestion()
+    expect(await screen.findByText('Waiting for the model…')).toBeInTheDocument()
+    first()
+    expect(await screen.findByText('Run it')).toBeInTheDocument()
+    expect(screen.queryByText('Waiting for the model…')).not.toBeInTheDocument()
+    release()
+    expect(await screen.findByText('Supported by sources')).toBeInTheDocument()
+  })
+
   it('the answer region announces itself', async () => {
     let release!: () => void
     const gate = new Promise<void>((resolve) => (release = resolve))
