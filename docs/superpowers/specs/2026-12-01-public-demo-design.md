@@ -1,5 +1,7 @@
 # Fontes public demo: design
 
+The answering model changed on 2026-12-08: see [the demo on a local model](2026-12-08-demo-on-ollama-design.md).
+
 Date: 2026-12-01. Milestone M11.
 
 ## Intent

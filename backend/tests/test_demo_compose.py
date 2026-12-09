@@ -1,4 +1,4 @@
-"""The public-demo overlay: only Caddy is exposed, the api runs the demo on Haiku."""
+"""The public-demo overlay: only Caddy is exposed, the api answers with a local model."""
 
 import re
 from pathlib import Path
@@ -48,11 +48,13 @@ def test_only_caddy_publishes_ports() -> None:
     assert caddy["environment"]["DEMO_DOMAIN"] == "${DEMO_DOMAIN:?set it in .env}"
 
 
-def test_api_runs_the_demo_on_haiku() -> None:
+def test_api_runs_the_demo_on_a_local_model() -> None:
     env = _services()["api"]["environment"]
     assert env["DEMO_MODE"] == "true"
-    assert env["LLM_PROVIDER"] == "claude"
-    assert env["ANTHROPIC_API_KEY"] == "${ANTHROPIC_API_KEY:?set it in .env}"
+    assert env["LLM_PROVIDER"] == "${LLM_PROVIDER:-ollama}"
+    assert env["CHAT_MODEL"] == "${CHAT_MODEL:-qwen2.5:3b}"
+    assert env["LLM_MAX_TOKENS"] == "512"
+    assert env["ANTHROPIC_API_KEY"] == "${ANTHROPIC_API_KEY:-}"
     assert env["CLAUDE_MODEL"] == "claude-haiku-5-5"
     assert env["CLAUDE_EFFORT"] == "low"
     assert env["CLAUDE_MAX_TOKENS"] == "4000"
@@ -92,8 +94,22 @@ def test_embedding_model_stays_loaded() -> None:
     assert _services()["ollama"]["environment"]["OLLAMA_KEEP_ALIVE"] == "-1"
 
 
-def test_chat_model_is_never_pulled() -> None:
-    assert _services()["ollama-pull-chat"]["profiles"] == ["never"]
+def test_ollama_answers_one_question_at_a_time() -> None:
+    env = _services()["ollama"]["environment"]
+    assert env["OLLAMA_NUM_PARALLEL"] == "1"
+    assert env["OLLAMA_MAX_LOADED_MODELS"] == "2"
+
+
+def test_chat_model_is_pulled_and_loaded() -> None:
+    pull = _services()["ollama-pull-chat"]
+    assert "profiles" not in pull
+    assert pull["environment"]["CHAT_MODEL"] == "${CHAT_MODEL:-qwen2.5:3b}"
+    assert pull["environment"]["LLM_PROVIDER"] == "${LLM_PROVIDER:-ollama}"
+    command = " ".join(pull["command"])
+    assert "claude" in command
+    assert "ollama pull" in command
+    # Loading it after the pull spares the first visitor the wait.
+    assert "ollama run $${CHAT_MODEL}" in command
 
 
 def test_every_service_has_a_memory_limit() -> None:
@@ -108,6 +124,7 @@ def test_every_service_has_a_memory_limit() -> None:
         "frontend",
         "caddy",
         "seed",
+        "ollama-pull-chat",
     ):
         assert re.fullmatch(r"\d+[mg]", str(services[name]["mem_limit"])), name
 
@@ -125,12 +142,16 @@ def test_env_example_holds_no_secret() -> None:
     assert not re.search(r"sk-ant-.{4}", text)
     for name in (
         "DEMO_DOMAIN",
-        "ANTHROPIC_API_KEY",
         "POSTGRES_PASSWORD",
         "RABBITMQ_PASSWORD",
         "DEMO_DAILY_QUESTIONS",
     ):
         assert re.search(rf"^{name}=", text, re.M), name
+
+
+def test_env_example_needs_no_key() -> None:
+    text = ENV_EXAMPLE.read_text(encoding="utf-8")
+    assert not re.search(r"^ANTHROPIC_API_KEY=", text, re.M)
 
 
 def test_long_running_services_restart_and_one_shots_do_not() -> None:

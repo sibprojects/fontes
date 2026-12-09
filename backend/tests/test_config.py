@@ -54,10 +54,10 @@ def test_follow_up_turns() -> None:
 
 
 @pytest.mark.usefixtures("clean_env")
-def test_demo_needs_claude(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_demo_runs_on_ollama(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("DEMO_MODE", "true")
-    with pytest.raises(ValidationError, match="DEMO_MODE needs LLM_PROVIDER=claude"):
-        Settings(_env_file=None, llm_provider="ollama")
+    monkeypatch.setenv("LLM_PROVIDER", "ollama")
+    assert Settings(_env_file=None).demo_mode is True
 
 
 @pytest.mark.usefixtures("clean_env")

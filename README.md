@@ -182,9 +182,9 @@ Or put both lines in a `.env` file next to `docker-compose.yml`. No code changes
 `DEMO_MODE=true` turns the app into a read-only public demo, for a server that anyone can open:
 
 - **Documents are read-only.** Uploading, adding a URL and deleting are refused with `403`; the Documents tab only lists. The sample documents are loaded once by `python -m fontes.seed`.
-- **Limits on asking.** Each visitor (by IP address) gets `DEMO_IP_PER_MINUTE` (10) and `DEMO_IP_PER_DAY` (60) questions, and all visitors together `DEMO_DAILY_QUESTIONS` (300) per day. The daily cap is reserved before Claude is called, so it also caps the bill.
+- **Limits on asking.** Each visitor (by IP address) gets `DEMO_IP_PER_MINUTE` (10) and `DEMO_IP_PER_DAY` (60) questions, and all visitors together `DEMO_DAILY_QUESTIONS` (300) per day. The daily cap is reserved before the model is called, so it also caps the load (and the bill, if you switch to Claude).
 - **Private history.** Each visitor sees only their own questions (kept in the browser), and `GET /questions` is refused. The server deletes questions after `DEMO_RETENTION_DAYS` (7).
-- **Claude only.** `DEMO_MODE` needs `LLM_PROVIDER=claude`. The demo overlay uses `claude-haiku-5-5` with questions up to 500 characters.
+- **A local model.** Answers come from `qwen2.5:3b` on the server's CPU, so no API key is needed. Questions are up to 500 characters. Switching to Claude is a `.env` change (`LLM_PROVIDER=claude` and `ANTHROPIC_API_KEY`).
 - **The page** shows a banner and suggested questions.
 
 `docker-compose.demo.yml` adds Caddy for HTTPS, publishes no port but Caddy's, and requires passwords. The runbook is [docs/deploy.md](docs/deploy.md).
@@ -303,6 +303,19 @@ Baseline, 2026-11-30, `qwen2.5:7b` on Ollama with an RTX 3070 Ti and the default
 - **`kettle-ru`**, run 2 only. The model gave 70 °C for oolong, the green-tea value from the same table, and cited the right source, so the answer was labelled `supported`. Verification checks that each paragraph cites a source the model was given, not that the source says what the paragraph claims.
 
 Cross-language retrieval, refusals with a marker and a wrong value from the right source are the weak spots this set shows.
+
+The public demo answers with `qwen2.5:3b` on the CPU. Measured on 2026-12-08 with Ollama limited to 4 CPUs (a Ryzen 9 5900XT): 20/26 passed, median answer 8.8 s.
+
+| check | result |
+|---|---|
+| found | 22/22 |
+| cited | 20/22 |
+| supported | 18/22 |
+| facts | 20/22 |
+| language | 21/22 |
+| not_found | 4/4 |
+
+`qwen2.5:1.5b` passed 10/26 because it rarely cites a source, which is why the demo does not use it.
 
 ## Development
 

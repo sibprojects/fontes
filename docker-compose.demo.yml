@@ -1,5 +1,6 @@
 # The public demo: docker-compose.yml plus Caddy (HTTPS), no published ports except Caddy's,
-# required passwords, the api in demo mode on Claude Haiku, and the sample documents seeded.
+# required passwords, the api in demo mode answering with qwen2.5:3b on the CPU, and the sample
+# documents seeded.
 # Use: docker compose -f docker-compose.yml -f docker-compose.demo.yml up -d
 # Needs Compose 2.24 or later (`!reset`). See docs/deploy.md.
 services:
@@ -18,21 +19,29 @@ services:
     mem_limit: 384m
 
   ollama:
-    # Keep bge-m3 loaded: by default Ollama unloads it after 5 idle minutes, and the next
-    # visitor would wait for 1.2 GB to load on CPU.
+    # Keep both models loaded: by default Ollama unloads a model after 5 idle minutes, and the
+    # next visitor would wait for it to load on CPU. One answer is written at a time.
     environment:
       OLLAMA_KEEP_ALIVE: "-1"
+      OLLAMA_NUM_PARALLEL: "1"
+      OLLAMA_MAX_LOADED_MODELS: "2"
     ports: !reset []
     restart: unless-stopped
-    mem_limit: 3584m
+    mem_limit: 6g
 
   # The one-shot bge-m3 download.
   ollama-pull:
     mem_limit: 512m
 
-  # Claude answers, so the chat model is never downloaded: this service does not start.
+  # The one-shot chat model download, then a load into memory so the first visitor does not
+  # wait for it. With LLM_PROVIDER=claude nothing is downloaded.
   ollama-pull-chat:
-    profiles: ["never"]
+    command:
+      - '[ "$${LLM_PROVIDER}" = claude ] || { ollama pull $${CHAT_MODEL} && ollama run $${CHAT_MODEL} ""; }'
+    environment:
+      CHAT_MODEL: ${CHAT_MODEL:-qwen2.5:3b}
+      LLM_PROVIDER: ${LLM_PROVIDER:-ollama}
+    mem_limit: 512m
 
   migrate:
     environment:
@@ -44,8 +53,10 @@ services:
       DATABASE_URL: postgresql+asyncpg://fontes:${POSTGRES_PASSWORD:?set it in .env}@postgres:5432/fontes
       RABBITMQ_URL: amqp://fontes:${RABBITMQ_PASSWORD:?set it in .env}@rabbitmq:5672/
       DEMO_MODE: "true"
-      LLM_PROVIDER: claude
-      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:?set it in .env}
+      LLM_PROVIDER: ${LLM_PROVIDER:-ollama}
+      CHAT_MODEL: ${CHAT_MODEL:-qwen2.5:3b}
+      LLM_MAX_TOKENS: "512"
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       CLAUDE_MODEL: claude-haiku-5-5
       CLAUDE_EFFORT: low
       CLAUDE_MAX_TOKENS: "4000"

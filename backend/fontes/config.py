@@ -66,12 +66,6 @@ class Settings(BaseSettings):
             raise ValueError("LLM_PROVIDER=claude needs ANTHROPIC_API_KEY")
         return self
 
-    @model_validator(mode="after")
-    def _demo_runs_on_claude(self) -> Self:
-        if self.demo_mode and self.llm_provider != "claude":
-            raise ValueError("DEMO_MODE needs LLM_PROVIDER=claude")
-        return self
-
 
 @lru_cache
 def get_settings() -> Settings:

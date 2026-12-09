@@ -103,3 +103,10 @@ def test_readme_points_to_the_deploy_runbook() -> None:
     section = text.split("## Public demo", 1)[1].split("\n## ", 1)[0]
     assert "(docs/deploy.md)" in section
     assert (README.parent / "docs" / "deploy.md").exists()
+
+
+def test_eval_section_has_the_demo_model() -> None:
+    text = README.read_text(encoding="utf-8")
+    section = text.split("## Answer quality", 1)[1].split("\n## ", 1)[0]
+    assert "qwen2.5:3b" in section
+    assert "20/26" in section
