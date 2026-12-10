@@ -100,6 +100,20 @@ def test_ollama_answers_one_question_at_a_time() -> None:
     assert env["OLLAMA_MAX_LOADED_MODELS"] == "2"
 
 
+def test_preloaded_model_has_the_context_the_api_asks_for() -> None:
+    # `ollama run` preloads with the server default (4096). The api asks with LLM_NUM_CTX
+    # (8192); a different context makes Ollama reload the model on the first question.
+    env = _services()["ollama"]["environment"]
+    assert env["OLLAMA_CONTEXT_LENGTH"] == "${LLM_NUM_CTX:-8192}"
+
+
+def test_embedding_model_is_loaded_after_the_pull() -> None:
+    # Otherwise the first question pays for loading bge-m3 before the search can run.
+    command = " ".join(_services()["ollama-pull"]["command"])
+    assert "ollama pull bge-m3" in command
+    assert "ollama run bge-m3 warm" in command
+
+
 def test_chat_model_is_pulled_and_loaded() -> None:
     pull = _services()["ollama-pull-chat"]
     assert "profiles" not in pull
