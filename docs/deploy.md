@@ -13,7 +13,7 @@ The demo is `docker-compose.yml` plus `docker-compose.demo.yml`: Caddy serves HT
    cp .env.demo.example .env
    ```
 
-   Edit `.env`: the domain and two passwords (letters and digits only, they go into URLs). `.env` is not committed. The passwords apply only when the Postgres and RabbitMQ volumes are first created; changing them later needs `down -v` (add the same `-f` files), which wipes the demo data, harmless because `seed` loads it again on the next `up`. It also wipes the `ollama` volume, so both models are downloaded again on that `up`.
+   Edit `.env`: the domain and two passwords (letters and digits only, they go into URLs). `.env` is not committed. The passwords apply only when the Postgres and RabbitMQ volumes are first created; changing them later needs `down -v` (add the same `-f` files), which wipes the demo data, harmless because `seed` loads it again on the next `up`. It also wipes the `ollama` volume, so the models are downloaded again on that `up`.
 4. **Start it.**
 
    ```bash
@@ -29,7 +29,7 @@ The demo is `docker-compose.yml` plus `docker-compose.demo.yml`: Caddy serves HT
 
 ## Answering with Claude instead
 
-In `.env`, uncomment `LLM_PROVIDER=claude` and `ANTHROPIC_API_KEY`, then run the `up -d` command again. The key never leaves the server. The chat model is then not downloaded.
+In `.env`, uncomment `LLM_PROVIDER=claude` and `ANTHROPIC_API_KEY`, then run the `up -d` command again. The key never leaves the server. The chat model is then not downloaded. If the demo was already running, `qwen2.5:3b` stays loaded in memory: free it by restarting `ollama` or with `docker compose -f docker-compose.yml -f docker-compose.demo.yml exec ollama ollama stop qwen2.5:3b`.
 
 Set a spend limit: in the Anthropic Console, put a monthly spend limit on the workspace that holds the key. `DEMO_DAILY_QUESTIONS` caps the questions per day, but the limit is the hard stop. Claude Haiku 5.5 costs $0.10 per million input tokens and $0.50 per million output tokens. A typical question is about 3-5K input and a few hundred output tokens, roughly $0.001. The worst case per question is `CLAUDE_MAX_TOKENS` (4000) output tokens, $0.002, plus about 10K input tokens with follow-up history, $0.001: $0.003. Times `DEMO_DAILY_QUESTIONS` (300) that is $0.60 + $0.30, about $1 a day and about $30 a month at most. Size the monthly limit accordingly, for example $10 to $30.
 

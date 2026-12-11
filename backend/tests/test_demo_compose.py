@@ -104,6 +104,8 @@ def test_preloaded_model_has_the_context_the_api_asks_for() -> None:
     # `ollama run` preloads with the server default (4096). The api asks with LLM_NUM_CTX
     # (8192); a different context makes Ollama reload the model on the first question.
     env = _services()["ollama"]["environment"]
+    base = yaml.load((ROOT / "docker-compose.yml").read_text(encoding="utf-8"), Loader=_Loader)
+    assert env["OLLAMA_CONTEXT_LENGTH"] == base["services"]["api"]["environment"]["LLM_NUM_CTX"]
     assert env["OLLAMA_CONTEXT_LENGTH"] == "${LLM_NUM_CTX:-8192}"
 
 
@@ -111,7 +113,27 @@ def test_embedding_model_is_loaded_after_the_pull() -> None:
     # Otherwise the first question pays for loading bge-m3 before the search can run.
     command = " ".join(_services()["ollama-pull"]["command"])
     assert "ollama pull bge-m3" in command
-    assert "ollama run bge-m3 warm" in command
+    # A failed warm-up must not fail the pull: the worker waits for it to succeed.
+    assert "ollama pull bge-m3 && { ollama run bge-m3 warm > /dev/null || true; }" in command
+
+
+def test_every_ollama_start_preloads_the_models() -> None:
+    # The one-shot pulls do not run again after a host reboot or an Ollama restart, so the
+    # ollama service itself loads the models that are already downloaded.
+    ollama = _services()["ollama"]
+    assert ollama["entrypoint"] == ["sh", "-c"]
+    assert ollama["environment"]["CHAT_MODEL"] == "${CHAT_MODEL:-qwen2.5:3b}"
+    assert ollama["environment"]["LLM_PROVIDER"] == "${LLM_PROVIDER:-ollama}"
+    command = " ".join(ollama["command"])
+    serve = command.index("ollama serve &")
+    wait_for_server = command.index("until ollama list >/dev/null 2>&1; do sleep 1; done")
+    embed = command.index("ollama show bge-m3 >/dev/null 2>&1 &&")
+    assert serve < wait_for_server < embed
+    assert "{ ollama run bge-m3 warm >/dev/null || true; }" in command
+    # Only models already present, so the first start does not race the one-shot pulls.
+    assert 'ollama show $${CHAT_MODEL} >/dev/null 2>&1 && { ollama run $${CHAT_MODEL} ""' in command
+    assert '[ "$${LLM_PROVIDER}" = claude ] ||' in command
+    assert command.rstrip().endswith("wait")
 
 
 def test_chat_model_is_pulled_and_loaded() -> None:
@@ -120,7 +142,7 @@ def test_chat_model_is_pulled_and_loaded() -> None:
     assert pull["environment"]["CHAT_MODEL"] == "${CHAT_MODEL:-qwen2.5:3b}"
     assert pull["environment"]["LLM_PROVIDER"] == "${LLM_PROVIDER:-ollama}"
     command = " ".join(pull["command"])
-    assert "claude" in command
+    assert '[ "$${LLM_PROVIDER}" = claude ] ||' in command
     assert "ollama pull" in command
     # Loading it after the pull spares the first visitor the wait.
     assert "ollama run $${CHAT_MODEL}" in command

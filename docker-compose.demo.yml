@@ -28,15 +28,25 @@ services:
       # The context the api asks with; the preload in ollama-pull-chat then matches it and
       # the first question does not make Ollama reload the model.
       OLLAMA_CONTEXT_LENGTH: ${LLM_NUM_CTX:-8192}
+      CHAT_MODEL: ${CHAT_MODEL:-qwen2.5:3b}
+      LLM_PROVIDER: ${LLM_PROVIDER:-ollama}
+    # Every start (first, restart after a crash, host reboot) loads the models that are already
+    # downloaded; the one-shot pulls below do not run again then. `ollama show` guards each
+    # load, so the very first start does not race the pulls (they load the models themselves).
+    entrypoint: ["sh", "-c"]
+    command:
+      - 'ollama serve & until ollama list >/dev/null 2>&1; do sleep 1; done; ollama show bge-m3 >/dev/null 2>&1 && { ollama run bge-m3 warm >/dev/null || true; }; [ "$${LLM_PROVIDER}" = claude ] || { ollama show $${CHAT_MODEL} >/dev/null 2>&1 && { ollama run $${CHAT_MODEL} "" || true; }; }; wait'
     ports: !reset []
     restart: unless-stopped
     # Measured with qwen2.5:3b (8192 context) and bge-m3 loaded: 3.8 GB of anonymous memory,
-    # plus reclaimable file cache. 5g leaves headroom; the other services add up to 2 GB.
+    # plus reclaimable file cache. 5g leaves headroom; the other long-running services add up
+    # to 1536m.
     mem_limit: 5g
 
   # The one-shot bge-m3 download, then one embedding so it is loaded before the first question.
+  # A failed warm-up does not fail the pull: the worker waits for it to succeed.
   ollama-pull:
-    command: ["ollama pull bge-m3 && ollama run bge-m3 warm > /dev/null"]
+    command: ["ollama pull bge-m3 && { ollama run bge-m3 warm > /dev/null || true; }"]
     mem_limit: 512m
 
   # The one-shot chat model download, then a load into memory so the first visitor does not

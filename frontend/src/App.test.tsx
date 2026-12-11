@@ -62,7 +62,7 @@ async function openAsk() {
   return user
 }
 
-const demoConfig = { demo: true, provider: 'anthropic', model: 'claude-haiku', question_max_chars: 2000 }
+const demoConfig = { demo: true, provider: 'claude', model: 'claude-haiku', question_max_chars: 2000 }
 
 beforeEach(() => {
   vi.resetAllMocks()
