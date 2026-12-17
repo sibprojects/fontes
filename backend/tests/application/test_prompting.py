@@ -106,3 +106,12 @@ def test_without_earlier_turns_the_prompt_is_unchanged() -> None:
     prompt = build_prompt("Q?", [HIT])
     assert prompt.system == SYSTEM
     assert prompt.user.startswith("Sources:\n\n[1] kettle.md — Presets\n")
+
+
+def test_system_asks_for_the_sentinel_on_a_refusal() -> None:
+    rule = (
+        "- If the sources do not answer the question, "
+        "reply with exactly NOT_FOUND and nothing else."
+    )
+    assert rule in SYSTEM
+    assert "say so plainly" not in SYSTEM

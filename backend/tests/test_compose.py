@@ -107,3 +107,7 @@ def test_smoke_fails_when_the_model_is_never_asked() -> None:
     lines = smoke.splitlines()
     (i,) = [n for n, line in enumerate(lines) if '"label": "not_found"' in line]
     assert "exit 1" in "\n".join(lines[i : i + 4])
+
+
+def test_ask_min_score_default() -> None:
+    assert "ASK_MIN_SCORE: ${ASK_MIN_SCORE:-0.42}" in _service("api")

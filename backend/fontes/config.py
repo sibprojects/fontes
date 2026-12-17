@@ -39,7 +39,7 @@ class Settings(BaseSettings):
     llm_max_tokens: int = 1024
     ask_top_k: int = 6
     # Cosine similarity; chunks below it are not relevant enough to answer from.
-    ask_min_score: float = 0.45
+    ask_min_score: float = 0.42
     question_max_chars: int = 2000
     # How many earlier turns a follow-up question brings along (0: linked, but not used).
     ask_follow_up_turns: int = Field(2, ge=0, le=5)

@@ -4,17 +4,17 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from fontes.application.ports.chunks import SearchHit
-from fontes.application.verification import strip_markers
+from fontes.application.verification import SENTINEL, strip_markers
 from fontes.domain.answers import Answer
 
-SYSTEM = """You answer questions using only the numbered sources you are given.
+SYSTEM = f"""You answer questions using only the numbered sources you are given.
 
 Rules:
 - Use only facts stated in the sources. Do not use outside knowledge.
 - Cite the source of each statement with its number in square brackets, like [1] or [2][3].
 - Put at least one [n] marker in every paragraph and in every list item.
 - Use only the numbers of the sources listed below.
-- If the sources do not answer the question, say so plainly instead of guessing.
+- If the sources do not answer the question, reply with exactly {SENTINEL} and nothing else.
 - Answer in the language of the question.
 - If the question has no clear language (only names, numbers or codes), answer in the language of the sources.
 - Write plain paragraphs or lists. Do not use headings."""  # noqa: E501 (one rule per line)

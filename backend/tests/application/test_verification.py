@@ -1,4 +1,6 @@
-from fontes.application.verification import verify
+import pytest
+
+from fontes.application.verification import is_sentinel_prefix, verify
 from fontes.domain.answers import AnswerLabel
 
 
@@ -287,3 +289,45 @@ def test_numbers_with_several_comma_or_space_groups_are_one_number() -> None:
     assert _verdict("Fee 1,000,000 [1].", ["1 000 000"]) == AnswerLabel.SUPPORTED
     (paragraph,) = verify("Fee 1,000,000 [1].", ["2000000"]).paragraphs
     assert paragraph.unmatched == ("1,000,000",)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "NOT_FOUND",
+        "NOT_FOUND [1]",
+        "**NOT_FOUND**.",
+        "Not found: the sources only cover kettles [1].",
+        "NOT-FOUND",
+        " _not found_ ",
+    ],
+)
+def test_sentinel_answer_is_not_found(text: str) -> None:
+    result = verify(text, _src(2))
+    assert result.label is AnswerLabel.NOT_FOUND
+    assert result.paragraphs == ()
+    assert result.text == ""
+
+
+def test_sentinel_paragraph_is_dropped_and_caps_the_label() -> None:
+    result = verify("A [1].\n\nNOT_FOUND [1]", _src(2))
+    assert [p.text for p in result.paragraphs] == ["A [1]."]
+    assert result.label is AnswerLabel.PARTIALLY_SUPPORTED
+
+
+@pytest.mark.parametrize(
+    "text", ["Nothing in it is hot [1].", "Note: 90 [1].", "NOT_FOUNDATION [1]"]
+)
+def test_words_starting_like_the_sentinel_are_kept(text: str) -> None:
+    result = verify(text, ["Plain 90"])
+    assert [p.text for p in result.paragraphs] == [text]
+
+
+@pytest.mark.parametrize("text", ["", " *No", "not_", "NOT FOUND", "NOT_FOUND."])
+def test_is_sentinel_prefix(text: str) -> None:
+    assert is_sentinel_prefix(text)
+
+
+@pytest.mark.parametrize("text", ["Note", "Nothing", "The"])
+def test_is_not_sentinel_prefix(text: str) -> None:
+    assert not is_sentinel_prefix(text)

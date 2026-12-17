@@ -128,7 +128,7 @@ def test_settings_defaults() -> None:
     assert settings.llm_num_ctx == 8192
     assert settings.llm_temperature == 0.1
     assert settings.ask_top_k == 6
-    assert settings.ask_min_score == 0.45
+    assert settings.ask_min_score == 0.42
     assert settings.question_max_chars == 2000
     assert settings.llm_max_tokens == 1024
 

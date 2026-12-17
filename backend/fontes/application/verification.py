@@ -34,6 +34,14 @@ _MANY_COMMA_GROUPS = re.compile(_COMMA_GROUPS)
 _THOUSANDS_COMMAS = re.compile(r"\d{1,3}(?:,\d{3})")
 
 
+SENTINEL = "NOT_FOUND"
+# What a model writes instead of an answer: the sentinel (a space or hyphen may stand for the
+# underscore, any case) after `[n]` markers, `*`, `_` and whitespace, not run into a longer word.
+_SENTINEL_WORD = r"NOT[ _-]FOUND"
+_SENTINEL_PARAGRAPH = re.compile(rf"(?:[\s*_]|\[\d+\])*{_SENTINEL_WORD}(?![^\W_])", re.I)
+_SENTINEL_PREFIX_LEAD = re.compile(r"^[\s*_]+")
+
+
 @dataclass(frozen=True)
 class Verification:
     text: str
@@ -44,6 +52,13 @@ class Verification:
 def strip_markers(text: str) -> str:
     """The text without its [n] markers, for reusing an answer where its numbers mean nothing."""
     return _MARKER.sub("", text)
+
+
+def is_sentinel_prefix(text: str) -> bool:
+    """Whether `text` may still turn out to be a refusal: it is, after leading whitespace, `*`
+    and `_`, a prefix of the sentinel, or starts with the whole sentinel."""
+    body = _SENTINEL_PREFIX_LEAD.sub("", text, count=1).upper().replace(" ", "_").replace("-", "_")
+    return body.startswith(SENTINEL) or SENTINEL.startswith(body)
 
 
 def verify(text: str, sources: Sequence[str], context: str = "") -> Verification:
@@ -64,10 +79,15 @@ def verify(text: str, sources: Sequence[str], context: str = "") -> Verification
         for raw, is_item in _split(text.replace("\r\n", "\n"))
         if (paragraph := _clean(raw, source_count)).text
     ]
-    paragraphs = _check_numbers(_lend_to_lead_ins(cleaned), sources, context)
+    kept = [(p, is_item) for p, is_item in cleaned if not _SENTINEL_PARAGRAPH.match(p.text)]
+    refused = len(kept) < len(cleaned)
+    if refused and not kept:
+        return Verification("", (), AnswerLabel.NOT_FOUND)
+    paragraphs = _check_numbers(_lend_to_lead_ins(kept), sources, context)
     supported = [p.supported for p in paragraphs]
     if supported and all(supported):
-        label = AnswerLabel.SUPPORTED
+        # A refusal next to the rest: the answer is not whole.
+        label = AnswerLabel.PARTIALLY_SUPPORTED if refused else AnswerLabel.SUPPORTED
     elif any(supported):
         label = AnswerLabel.PARTIALLY_SUPPORTED
     else:
