@@ -275,3 +275,15 @@ def test_groups_of_three_digits_do_not_swallow_neighbouring_numbers() -> None:
     assert paragraph.unmatched == ()
     (paragraph,) = verify("In 2025 100 people came [1].", ["2025"]).paragraphs
     assert paragraph.unmatched == ("100",)
+
+
+def test_numbers_with_several_comma_or_space_groups_are_one_number() -> None:
+    assert _verdict("Fee 1,000,000 [1].", ["1000000"]) == AnswerLabel.SUPPORTED
+    assert _verdict("Fee 1000000 [1].", ["1,000,000"]) == AnswerLabel.SUPPORTED
+    assert _verdict("Fee 1000000 [1].", ["1 000 000"]) == AnswerLabel.SUPPORTED
+    assert _verdict("Fee 1000000 [1].", ["1\u00a0000\u00a0000"]) == AnswerLabel.SUPPORTED
+    assert _verdict("Fee 1 000 000 [1].", ["1000000"]) == AnswerLabel.SUPPORTED
+    assert _verdict("Fee 1\u00a0000\u00a0000 [1].", ["1000000"]) == AnswerLabel.SUPPORTED
+    assert _verdict("Fee 1,000,000 [1].", ["1 000 000"]) == AnswerLabel.SUPPORTED
+    (paragraph,) = verify("Fee 1,000,000 [1].", ["2000000"]).paragraphs
+    assert paragraph.unmatched == ("1,000,000",)

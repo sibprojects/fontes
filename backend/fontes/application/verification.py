@@ -25,8 +25,13 @@ _CODE = re.compile(r"```.*?(?:```|\Z)|`[^`\n]*`", re.S)
 # separated by a space or a no-break space (`4 800`). A group must not run into more digits, so
 # `2025 100` is two numbers.
 _SPACE = "[ \u00a0\u202f]"
-_NUMBER = re.compile(rf"\d{{1,3}}(?:{_SPACE}\d{{3}}(?!\d))+(?:[.,]\d+)?|\d+(?:[.,]\d+)?")
-_THOUSANDS_COMMAS = re.compile(r"\d{1,3}(?:,\d{3})+")
+# Two or more comma groups (`1,000,000`) can only be thousands separators: one number.
+_COMMA_GROUPS = r"\d{1,3}(?:,\d{3}){2,}(?!\d)(?:\.\d+)?"
+_NUMBER = re.compile(
+    rf"{_COMMA_GROUPS}|\d{{1,3}}(?:{_SPACE}\d{{3}}(?!\d))+(?:[.,]\d+)?|\d+(?:[.,]\d+)?"
+)
+_MANY_COMMA_GROUPS = re.compile(_COMMA_GROUPS)
+_THOUSANDS_COMMAS = re.compile(r"\d{1,3}(?:,\d{3})")
 
 
 @dataclass(frozen=True)
@@ -122,9 +127,12 @@ def _token_readings(token: str) -> set[Decimal]:
     """The values a number token may stand for: group spaces are dropped and a comma is a
     decimal point, except in `4,800`, which may also be the integer 4800."""
     digits = re.sub(_SPACE, "", token)
-    candidates = [digits.replace(",", ".")]
-    if _THOUSANDS_COMMAS.fullmatch(digits):
-        candidates.append(digits.replace(",", ""))
+    if _MANY_COMMA_GROUPS.fullmatch(digits):
+        candidates = [digits.replace(",", "")]
+    else:
+        candidates = [digits.replace(",", ".")]
+        if _THOUSANDS_COMMAS.fullmatch(digits):
+            candidates.append(digits.replace(",", ""))
     readings: set[Decimal] = set()
     for candidate in candidates:
         try:
