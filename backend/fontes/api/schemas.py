@@ -66,6 +66,7 @@ class ParagraphOut(BaseModel):
     text: str
     supported: bool
     citations: list[int]
+    unmatched: list[str]
 
     @classmethod
     def from_domain(cls, paragraph: Paragraph) -> "ParagraphOut":
@@ -73,6 +74,7 @@ class ParagraphOut(BaseModel):
             text=paragraph.text,
             supported=paragraph.supported,
             citations=list(paragraph.citations),
+            unmatched=list(paragraph.unmatched),
         )
 
 

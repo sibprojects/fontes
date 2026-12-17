@@ -18,10 +18,12 @@ class Paragraph:
 
     text: str
     citations: tuple[int, ...]
+    # Numbers of the text that its cited sources do not contain, as written.
+    unmatched: tuple[str, ...] = ()
 
     @property
     def supported(self) -> bool:
-        return bool(self.citations)
+        return bool(self.citations) and not self.unmatched
 
 
 @dataclass(frozen=True)

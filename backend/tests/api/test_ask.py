@@ -97,7 +97,7 @@ async def test_ask_streams_tokens_then_verdict(env: Env, c: AsyncClient) -> None
     assert set(verdict) == {"question_id", "label", "paragraphs", "citations"}
     assert verdict["label"] == "supported"
     assert verdict["paragraphs"] == [
-        {"text": "The answer is X [1].", "supported": True, "citations": [1]}
+        {"text": "The answer is X [1].", "supported": True, "citations": [1], "unmatched": []}
     ]
     (citation,) = verdict["citations"]
     assert citation["n"] == 1
@@ -249,3 +249,19 @@ async def test_follow_up_streams_and_is_stored(env: Env, c: AsyncClient) -> None
     stored = (await c.get(f"/questions/{second}")).json()
     assert stored["follow_up_of"] == first
     assert "Q: What is X?" in env.llm.calls[-1][1]
+
+
+async def test_verdict_lists_the_unmatched_numbers() -> None:
+    env = Env(FakeLLM(["Oolong needs 70 °C [1]."]))
+    await env.add_ready("Oolong: 90 °C.")
+    async for c in env.client():
+        verdict = (await _ask(c))[-1][1]
+        assert verdict["label"] == "unsupported"
+        assert verdict["paragraphs"] == [
+            {
+                "text": "Oolong needs 70 °C [1].",
+                "supported": False,
+                "citations": [1],
+                "unmatched": ["70"],
+            }
+        ]

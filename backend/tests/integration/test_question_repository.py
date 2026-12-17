@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker, create_async
 from fontes.adapters.persistence.documents import SqlDocumentRepository
 from fontes.adapters.persistence.questions import SqlQuestionRepository
 from fontes.config import Settings
-from fontes.domain.answers import Citation
+from fontes.domain.answers import Citation, Paragraph
 from fontes.domain.documents import Document
 from tests.question_repository_contract import (  # noqa: F401
     T0,
@@ -79,3 +79,19 @@ async def test_deleting_the_parent_unlinks_the_follow_up(
         await conn.execute(text("DELETE FROM questions WHERE id = :id"), {"id": parent.id})
     stored = await questions.get(child.id)
     assert stored is not None and stored.follow_up_of is None
+
+
+async def test_paragraph_without_unmatched_key_reads_as_empty(
+    questions: SqlQuestionRepository, engine: AsyncEngine
+) -> None:
+    answer = make_answer()
+    await questions.add(answer)
+    async with engine.begin() as conn:
+        await conn.execute(
+            text("UPDATE questions SET paragraphs = CAST(:p AS jsonb) WHERE id = :id"),
+            {"p": '[{"text": "A [1].", "citations": [1]}]', "id": answer.id},
+        )
+    stored = await questions.get(answer.id)
+    assert stored is not None
+    assert stored.paragraphs == (Paragraph("A [1].", (1,), ()),)
+    assert stored.paragraphs[0].supported

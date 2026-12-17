@@ -46,11 +46,13 @@ class World:
             timer=lambda: next(ticks),
         )
 
-    async def add_ready(self, title: str = "guide.md") -> tuple[Document, Chunk]:
+    async def add_ready(
+        self, title: str = "guide.md", text: str = "X is the answer."
+    ) -> tuple[Document, Chunk]:
         doc = Document.from_upload(title, f"hash-{uuid4()}", now=NOW)
         await self.docs.add(doc)
         await self.docs.set_status(doc.id, DocumentStatus.READY)
-        chunk = Chunk(0, "X is the answer.", section="Install")
+        chunk = Chunk(0, text, section="Install")
         await self.chunks.replace(doc.id, [chunk], await self.embedder.embed([chunk.text]))
         return doc, chunk
 
@@ -304,3 +306,31 @@ async def test_a_cycle_costs_exactly_n_lookups(monkeypatch: pytest.MonkeyPatch) 
     monkeypatch.setattr(world.questions, "get", counting_get)
     assert len(await world.service.earlier(x.id)) == 5
     assert len(lookups) == 5
+
+
+async def test_a_number_the_source_lacks_makes_the_paragraph_unsupported() -> None:
+    world = World(FakeLLM(["Oolong needs 70 °C [1]."]))
+    await world.add_ready(text="Oolong: 90 °C.")
+    answer = _verdict(await _collect(world.service.ask("How hot for oolong?")))
+    assert answer.label == AnswerLabel.UNSUPPORTED
+    (paragraph,) = answer.paragraphs
+    assert paragraph.unmatched == ("70",)
+    assert await world.questions.get(answer.id) == answer
+
+
+async def test_the_title_of_the_source_counts_for_numbers() -> None:
+    world = World(FakeLLM(["The 2025 rules apply [1]."]))
+    await world.add_ready(title="rules-2025.md")
+    answer = _verdict(await _collect(world.service.ask("What rules?")))
+    assert answer.label == AnswerLabel.SUPPORTED
+
+
+async def test_a_follow_up_may_echo_numbers_of_the_earlier_turns() -> None:
+    world = World(FakeLLM(["In 2025 it is X [1]."]))
+    await world.add_ready()
+    parent = _stored("What was the rule in 2025?", text="The rule of 2025 is Y.")
+    await world.questions.add(parent)
+    earlier = await world.service.earlier(parent.id)
+    answer = _verdict(await _collect(world.service.ask("And X?", parent.id, earlier)))
+    assert answer.label == AnswerLabel.SUPPORTED
+    assert answer.paragraphs[0].unmatched == ()

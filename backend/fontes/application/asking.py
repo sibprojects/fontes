@@ -118,7 +118,12 @@ class AskService:
             async for piece in self._llm.stream(prompt.system, prompt.user):
                 pieces.append(piece)
                 yield TokenEvent(piece)
-            verification = verify("".join(pieces), len(hits))
+            # The title is part of what the model saw; so are the earlier turns and the question.
+            sources = [f"{h.document_title}\n{h.chunk.text}" for h in hits]
+            context = "\n".join(
+                [*(a.question for a in earlier), *(a.text for a in earlier), question]
+            )
+            verification = verify("".join(pieces), sources, context)
             cited = sorted({n for p in verification.paragraphs for n in p.citations})
             answer = self._answer(
                 question,

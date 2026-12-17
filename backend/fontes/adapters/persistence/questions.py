@@ -16,7 +16,10 @@ def _to_row(answer: Answer) -> QuestionRow:
         question=answer.question,
         answer=answer.text,
         label=answer.label.value,
-        paragraphs=[{"text": p.text, "citations": list(p.citations)} for p in answer.paragraphs],
+        paragraphs=[
+            {"text": p.text, "citations": list(p.citations), "unmatched": list(p.unmatched)}
+            for p in answer.paragraphs
+        ],
         citations=[
             {
                 "n": c.n,
@@ -52,7 +55,10 @@ def _to_domain(row: QuestionRow) -> Answer:
         id=row.id,
         question=row.question,
         text=row.answer,
-        paragraphs=tuple(Paragraph(p["text"], tuple(p["citations"])) for p in row.paragraphs),
+        paragraphs=tuple(
+            Paragraph(p["text"], tuple(p["citations"]), tuple(p.get("unmatched", [])))
+            for p in row.paragraphs
+        ),
         label=AnswerLabel(row.label),
         citations=tuple(_citation(c) for c in row.citations),
         provider=row.provider,

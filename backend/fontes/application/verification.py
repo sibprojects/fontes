@@ -2,7 +2,9 @@
 
 import itertools
 import re
-from dataclasses import dataclass
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass, replace
+from decimal import Decimal, InvalidOperation
 
 from fontes.domain.answers import AnswerLabel, Paragraph
 
@@ -19,6 +21,12 @@ _FENCE = "```"
 _SENTENCE_END = re.compile(r"[.!?]\s|[。！？]")
 # Code is quoted, never cited: fenced blocks (an unclosed fence runs to the end) and inline spans.
 _CODE = re.compile(r"```.*?(?:```|\Z)|`[^`\n]*`", re.S)
+# A number: digits with an optional decimal part (`0.5`, `0,5`); groups of three digits may be
+# separated by a space or a no-break space (`4 800`). A group must not run into more digits, so
+# `2025 100` is two numbers.
+_SPACE = "[ \u00a0\u202f]"
+_NUMBER = re.compile(rf"\d{{1,3}}(?:{_SPACE}\d{{3}}(?!\d))+(?:[.,]\d+)?|\d+(?:[.,]\d+)?")
+_THOUSANDS_COMMAS = re.compile(r"\d{1,3}(?:,\d{3})+")
 
 
 @dataclass(frozen=True)
@@ -33,21 +41,25 @@ def strip_markers(text: str) -> str:
     return _MARKER.sub("", text)
 
 
-def verify(text: str, source_count: int) -> Verification:
-    """Check each paragraph for `[n]` markers that name one of the `source_count` sources.
+def verify(text: str, sources: Sequence[str], context: str = "") -> Verification:
+    """Check each paragraph for `[n]` markers that name one of the `sources`.
 
     Invalid markers are removed from the text. A paragraph is supported if it keeps at least
     one valid marker. An answer with no paragraphs at all is unsupported. Brackets inside code
     (inline or fenced) and indexes such as `a[2]` are left alone: they are not markers.
     Fullwidth markers such as `【1】` count too and are rewritten as `[1]`.
     A lead-in line ending in `:` right before a list takes the citations of that list.
+    A cited paragraph is also checked for numbers: each must appear in one of its cited
+    sources or in `context` (the follow-up conversation), else it is listed in `unmatched`
+    and the paragraph is not supported.
     """
+    source_count = len(sources)
     cleaned = [
         (paragraph, is_item)
         for raw, is_item in _split(text.replace("\r\n", "\n"))
         if (paragraph := _clean(raw, source_count)).text
     ]
-    paragraphs = _lend_to_lead_ins(cleaned)
+    paragraphs = _check_numbers(_lend_to_lead_ins(cleaned), sources, context)
     supported = [p.supported for p in paragraphs]
     if supported and all(supported):
         label = AnswerLabel.SUPPORTED
@@ -70,6 +82,56 @@ def _lend_to_lead_ins(cleaned: list[tuple[Paragraph, bool]]) -> tuple[Paragraph,
             paragraph = Paragraph(paragraph.text, tuple(cited))
         result.append(paragraph)
     return tuple(result)
+
+
+def _check_numbers(
+    paragraphs: Iterable[Paragraph], sources: Sequence[str], context: str
+) -> tuple[Paragraph, ...]:
+    known_in_context = _readings(context)
+    known_in_source = [_readings(source) for source in sources]
+    checked: list[Paragraph] = []
+    for paragraph in paragraphs:
+        if paragraph.citations:
+            known = known_in_context.union(*(known_in_source[n - 1] for n in paragraph.citations))
+            unmatched = tuple(
+                dict.fromkeys(
+                    token
+                    for token in _tokens(_checked_part(paragraph.text))
+                    if known.isdisjoint(_token_readings(token))
+                )
+            )
+            paragraph = replace(paragraph, unmatched=unmatched)
+        checked.append(paragraph)
+    return tuple(checked)
+
+
+def _checked_part(text: str) -> str:
+    """The text without code, its own [n] markers and a list item's numbering."""
+    return _LIST_ITEM.sub("", _MARKER.sub("", _CODE.sub(" ", text)), count=1)
+
+
+def _tokens(text: str) -> list[str]:
+    return [match.group() for match in _NUMBER.finditer(text)]
+
+
+def _readings(text: str) -> set[Decimal]:
+    return {reading for token in _tokens(text) for reading in _token_readings(token)}
+
+
+def _token_readings(token: str) -> set[Decimal]:
+    """The values a number token may stand for: group spaces are dropped and a comma is a
+    decimal point, except in `4,800`, which may also be the integer 4800."""
+    digits = re.sub(_SPACE, "", token)
+    candidates = [digits.replace(",", ".")]
+    if _THOUSANDS_COMMAS.fullmatch(digits):
+        candidates.append(digits.replace(",", ""))
+    readings: set[Decimal] = set()
+    for candidate in candidates:
+        try:
+            readings.add(Decimal(candidate).normalize())
+        except InvalidOperation:  # pragma: no cover - the pattern only admits digits
+            continue
+    return readings
 
 
 def _is_lead_in(text: str) -> bool:

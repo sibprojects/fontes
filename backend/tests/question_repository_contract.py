@@ -29,6 +29,7 @@ def make_answer(created_at: datetime = T0, citations: tuple[Citation, ...] | Non
         text="Выручка выросла на 12 % [1].\n\n- Прочее",
         paragraphs=(
             Paragraph("Выручка выросла на 12 % [1].", (1,)),
+            Paragraph("Рост составил 70 % [1].", (1,), ("70",)),
             Paragraph("- Прочее", ()),
         ),
         label=AnswerLabel.PARTIALLY_SUPPORTED,
