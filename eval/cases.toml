@@ -170,6 +170,20 @@ document = "sad-pravila.md"
 expect = ["wednesday"]
 language = "en"
 
+[[case]]
+id = "garden-en-fee"
+question = "How much is the membership fee in the garden club?"
+document = "sad-pravila.md"
+expect = ["4800|4,800"]
+language = "en"
+
+[[case]]
+id = "garden-en-noise"
+question = "On which day are noisy works not allowed in the garden partnership?"
+document = "sad-pravila.md"
+expect = ["sunday"]
+language = "en"
+
 # --- off-topic: nothing in the samples answers these ---
 
 [[case]]
@@ -190,4 +204,26 @@ language = "ru"
 [[case]]
 id = "off-football"
 question = "Кто выиграл чемпионат мира по футболу 2018 года?"
+language = "ru"
+
+# --- near off-topic: about kettles or gardens, but not in the samples ---
+
+[[case]]
+id = "off-toaster"
+question = "What is the warranty on the toaster?"
+language = "en"
+
+[[case]]
+id = "off-dishwasher"
+question = "How do I descale a dishwasher?"
+language = "en"
+
+[[case]]
+id = "off-roses"
+question = "Как ухаживать за розами зимой?"
+language = "ru"
+
+[[case]]
+id = "off-parking"
+question = "Какие правила парковки во дворе?"
 language = "ru"

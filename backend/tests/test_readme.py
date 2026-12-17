@@ -83,7 +83,7 @@ def test_readme_documents_follow_ups_in_the_api() -> None:
 def test_eval_section_covers_follow_ups() -> None:
     text = README.read_text(encoding="utf-8")
     section = text.split("## Answer quality", 1)[1].split("\n## ", 1)[0]
-    assert "holds 26 questions" in section
+    assert "holds 32 questions" in section
     assert "follow-up" in section
 
 

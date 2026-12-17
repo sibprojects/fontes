@@ -263,10 +263,10 @@ The vector dimension is fixed by the database migration (`vector(1024)` for `bge
 
 ## Answer quality
 
-`eval/cases.toml` holds 26 questions about the two fictional samples in `docs/samples/`:
-- 22 can be answered from them, in English and Russian; two are asked in the other language than their document;
+`eval/cases.toml` holds 32 questions about the two fictional samples in `docs/samples/`:
+- 24 can be answered from them, in English and Russian; four are asked in the other language than their document;
 - two of those are follow-ups ("And for green tea?" after the oolong question, «А до какого числа его платить?» after the fee question), asked with `follow_up_of` set to the stored answer of the case they follow. Each asks for a fact another case asks for standalone, so the two can be compared;
-- 4 are off-topic (the capital of France, borscht), and the right answer to them is "nothing found".
+- 8 are off-topic, four of them near the samples' topics (a toaster, roses), and the right answer to them is "nothing found".
 
 The eval asks them through a running stack, the same way the web UI does:
 

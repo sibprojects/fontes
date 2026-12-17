@@ -219,7 +219,7 @@ def test_main_writes_the_report(
     out = tmp_path / "r.json"
     assert cli.main(["--out", str(out)]) == 0
     report = json.loads(out.read_text(encoding="utf-8"))
-    assert len(report["results"]) == 26
+    assert len(report["results"]) == 32
     assert (report["provider"], report["model"]) == ("ollama", "qwen2.5:7b")
     first = report["results"][0]
     assert set(first) == {
@@ -234,7 +234,7 @@ def test_main_writes_the_report(
         "answer",
     }
     assert (first["id"], first["passed"]) == ("kettle-oolong", True)
-    assert report["summary"]["cases"] == 26
+    assert report["summary"]["cases"] == 32
     assert "| facts |" in capsys.readouterr().out
 
 

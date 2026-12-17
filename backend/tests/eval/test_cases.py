@@ -7,14 +7,14 @@ from fontes.eval.cases import DEFAULT_CASES, DEFAULT_SAMPLES, CaseError, load_ca
 
 def test_the_eval_set_loads() -> None:
     cases = load_cases(DEFAULT_CASES, DEFAULT_SAMPLES)
-    assert len(cases) == 26
-    assert len({c.id for c in cases}) == 26
+    assert len(cases) == 32
+    assert len({c.id for c in cases}) == 32
     follow_ups = {c.id: c.after for c in cases if c.after}
     assert follow_ups == {
         "kettle-green-follow-up": "kettle-oolong",
         "garden-fee-follow-up": "garden-fee",
     }
-    assert sum(c.document is None for c in cases) == 4
+    assert sum(c.document is None for c in cases) == 8
     assert {c.document for c in cases if c.document} == {"lumen-kettle.md", "sad-pravila.md"}
 
 
@@ -128,3 +128,10 @@ def test_after_loads(tmp_path: Path) -> None:
     cases, samples = _write(tmp_path, f'[[case]]\n{GOOD}[[case]]\n{FOLLOW}after = "y"\n')
     first, second = load_cases(cases, samples)
     assert (first.after, second.after) == (None, "y")
+
+
+def test_near_off_topic_cases() -> None:
+    cases = {c.id: c for c in load_cases(DEFAULT_CASES, DEFAULT_SAMPLES)}
+    for case_id in ("off-toaster", "off-dishwasher", "off-roses", "off-parking"):
+        assert case_id in cases
+        assert cases[case_id].document is None
