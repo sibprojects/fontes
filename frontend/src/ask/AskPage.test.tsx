@@ -17,7 +17,7 @@ const stored: AnswerOut = {
   question: 'What did I ask before?',
   answer: 'An old claim.',
   label: 'unsupported',
-  paragraphs: [{ text: 'An old claim.', supported: false, citations: [] }],
+  paragraphs: [{ text: 'An old claim.', supported: false, citations: [], unmatched: [] }],
   citations: [],
   provider: 'ollama',
   model: 'qwen2.5:7b',
@@ -29,7 +29,7 @@ const stored: AnswerOut = {
 const verdict: Verdict = {
   question_id: 'q1',
   label: 'supported',
-  paragraphs: [{ text: 'Run it [1].', supported: true, citations: [1] }],
+  paragraphs: [{ text: 'Run it [1].', supported: true, citations: [1], unmatched: [] }],
   citations: [
     { n: 1, document_id: 'd1', document_title: 'guide.md', location: 'Install', url: null, excerpt: 'Run it.' },
   ],

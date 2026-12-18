@@ -13,8 +13,8 @@ const citation: CitationOut = {
 }
 
 const paragraphs: ParagraphOut[] = [
-  { text: 'Run `make install` [1].', supported: true, citations: [1] },
-  { text: 'It is very fast.', supported: false, citations: [] },
+  { text: 'Run `make install` [1].', supported: true, citations: [1], unmatched: [] },
+  { text: 'It is very fast.', supported: false, citations: [], unmatched: [] },
 ]
 
 describe('AnswerView', () => {
@@ -59,6 +59,24 @@ describe('AnswerView', () => {
     expect(screen.getByText(/Run `make install`/).closest('p')).not.toHaveClass('unsupported')
   })
 
+  it('shows the numbers missing from the cited source', () => {
+    const flagged: ParagraphOut[] = [
+      { text: 'Oolong needs 70 °C [1].', supported: false, citations: [1], unmatched: ['70'] },
+    ]
+    render(<AnswerView question="Q?" paragraphs={flagged} citations={[citation]} label="partially_supported" />)
+    const note = screen.getByText('Not in the cited source: 70')
+    expect(note.closest('p')).toHaveClass('unsupported')
+    expect(note.closest('p')).not.toHaveTextContent('(no source)')
+  })
+
+  it('joins several missing numbers', () => {
+    const flagged: ParagraphOut[] = [
+      { text: 'Oolong needs 70 °C and 0,7 g [1].', supported: false, citations: [1], unmatched: ['70', '0,7'] },
+    ]
+    render(<AnswerView question="Q?" paragraphs={flagged} citations={[citation]} label="partially_supported" />)
+    expect(screen.getByText('Not in the cited source: 70, 0,7')).toBeInTheDocument()
+  })
+
   it('shows the question and the label text', () => {
     render(<AnswerView question="How?" paragraphs={paragraphs} citations={[citation]} label="partially_supported" />)
     expect(screen.getByText('How?')).toBeInTheDocument()
@@ -84,7 +102,7 @@ describe('AnswerView', () => {
     render(
       <AnswerView
         question="Peru?"
-        paragraphs={[{ text: 'I could not find anything.', supported: false, citations: [] }]}
+        paragraphs={[{ text: 'I could not find anything.', supported: false, citations: [], unmatched: [] }]}
         citations={[]}
         label="not_found"
       />,

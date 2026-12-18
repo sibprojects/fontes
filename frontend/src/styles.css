@@ -227,6 +227,13 @@ table.documents th {
   font-size: 0.85em;
 }
 
+.unmatched-note {
+  display: block;
+  color: var(--warn);
+  font-size: 0.8em;
+  margin-top: 2px;
+}
+
 .label {
   display: inline-block;
   padding: 0 10px;

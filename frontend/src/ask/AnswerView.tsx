@@ -33,7 +33,11 @@ export function AnswerView({ question, paragraphs, citations, label,
         return (
           <p key={i} className={flagged ? 'paragraph unsupported' : 'paragraph'}>
             {paragraph.text}
-            {flagged && <span className="no-source"> (no source)</span>}
+            {flagged && paragraph.citations.length > 0 && paragraph.unmatched.length > 0 ? (
+              <span className="unmatched-note">Not in the cited source: {paragraph.unmatched.join(', ')}</span>
+            ) : (
+              flagged && <span className="no-source"> (no source)</span>
+            )}
           </p>
         )
       })}

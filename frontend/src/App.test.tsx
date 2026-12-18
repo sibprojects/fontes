@@ -35,7 +35,7 @@ const stored: AnswerOut = {
   question: 'Older question?',
   answer: 'An old claim [1].',
   label: 'supported',
-  paragraphs: [{ text: 'An old claim [1].', supported: true, citations: [1] }],
+  paragraphs: [{ text: 'An old claim [1].', supported: true, citations: [1], unmatched: [] }],
   citations: [
     { n: 1, document_id: 'd1', document_title: 'guide.md', location: 'Install', url: null, excerpt: 'Old.' },
   ],
@@ -49,7 +49,7 @@ const stored: AnswerOut = {
 const verdict: Verdict = {
   question_id: 'q2',
   label: 'supported',
-  paragraphs: [{ text: 'Run it [1].', supported: true, citations: [1] }],
+  paragraphs: [{ text: 'Run it [1].', supported: true, citations: [1], unmatched: [] }],
   citations: [
     { n: 1, document_id: 'd1', document_title: 'guide.md', location: 'Install', url: null, excerpt: 'Run it.' },
   ],

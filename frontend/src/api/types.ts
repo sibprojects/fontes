@@ -26,6 +26,8 @@ export type ParagraphOut = {
   text: string
   supported: boolean
   citations: number[]
+  /** Numbers in the paragraph that its cited sources lack. */
+  unmatched: string[]
 }
 
 export type CitationOut = {
