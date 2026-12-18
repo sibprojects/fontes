@@ -55,8 +55,13 @@ def _earlier_answer(text: str) -> str:
     return text
 
 
-def _source(n: int, hit: SearchHit) -> str:
-    header = f"[{n}] {hit.document_title} — {hit.chunk.location_label(hit.total_chunks)}"
+def source_label(hit: SearchHit) -> str:
+    """What names a source in the prompt: title, location and URL (without its number)."""
+    label = f"{hit.document_title} — {hit.chunk.location_label(hit.total_chunks)}"
     if hit.document_url:
-        header += f" ({hit.document_url})"
-    return f"{header}\n{hit.chunk.text}"
+        label += f" ({hit.document_url})"
+    return label
+
+
+def _source(n: int, hit: SearchHit) -> str:
+    return f"[{n}] {source_label(hit)}\n{hit.chunk.text}"

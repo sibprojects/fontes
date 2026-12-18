@@ -336,6 +336,29 @@ async def test_a_follow_up_may_echo_numbers_of_the_earlier_turns() -> None:
     assert answer.paragraphs[0].unmatched == ()
 
 
+async def test_a_follow_up_does_not_launder_numbers_through_earlier_markers() -> None:
+    world = World(FakeLLM(["It takes 3 minutes [1]."]))
+    await world.add_ready()
+    parent = _stored("How long?", text="It takes a while [3].")
+    await world.questions.add(parent)
+    earlier = await world.service.earlier(parent.id)
+    answer = _verdict(await _collect(world.service.ask("And X?", parent.id, earlier)))
+    assert answer.label == AnswerLabel.UNSUPPORTED
+    assert answer.paragraphs[0].unmatched == ("3",)
+
+
+async def test_the_page_label_the_model_saw_counts_for_numbers() -> None:
+    world = World(FakeLLM(["It is on page 4 [1]."]))
+    doc = Document.from_upload("manual.pdf", "hash-pdf", now=NOW)
+    await world.docs.add(doc)
+    await world.docs.set_status(doc.id, DocumentStatus.READY)
+    chunk = Chunk(0, "X is the answer.", page_start=4, page_end=4)
+    await world.chunks.replace(doc.id, [chunk], await world.embedder.embed([chunk.text]))
+    answer = _verdict(await _collect(world.service.ask("Where is X?")))
+    assert answer.label == AnswerLabel.SUPPORTED
+    assert answer.paragraphs[0].unmatched == ()
+
+
 async def _ask_pieces(pieces: list[str], text: str = "X is the answer.") -> list[AskEvent]:
     world = World(FakeLLM(pieces))
     await world.add_ready(text=text)
@@ -377,5 +400,5 @@ async def test_empty_pieces_make_no_empty_tokens() -> None:
 
 async def test_partial_refusal_streams_the_rest() -> None:
     events = await _ask_pieces(["NOT_FOUND", "\n\nA 90 [1]."], text="It is 90.")
-    assert "".join(t.text for t in _tokens(events)) == "NOT_FOUND\n\nA 90 [1]."
+    assert "".join(t.text for t in _tokens(events)) == "A 90 [1]."
     assert _verdict(events).label == AnswerLabel.PARTIALLY_SUPPORTED

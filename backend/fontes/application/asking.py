@@ -11,8 +11,8 @@ from fontes.application.ports.chunks import ChunkRepository, SearchHit
 from fontes.application.ports.embeddings import Embedder
 from fontes.application.ports.llm import LLMProvider
 from fontes.application.ports.questions import QuestionRepository
-from fontes.application.prompting import build_prompt
-from fontes.application.verification import is_sentinel_prefix, verify
+from fontes.application.prompting import build_prompt, source_label
+from fontes.application.verification import is_sentinel_prefix, strip_markers, verify
 from fontes.domain.answers import Answer, AnswerLabel, Citation, Paragraph
 
 NOT_FOUND_TEXT = "I could not find anything about this in your documents."
@@ -130,15 +130,21 @@ class AskService:
                 if not is_sentinel_prefix(held):
                     holding = False
                     yield TokenEvent(held)
-            # The title is part of what the model saw; so are the earlier turns and the question.
-            sources = [f"{h.document_title}\n{h.chunk.text}" for h in hits]
+            # The source's label is part of what the model saw; so are the earlier turns (without
+            # their markers, whose numbers meant other sources) and the question.
+            sources = [f"{source_label(h)}\n{h.chunk.text}" for h in hits]
             context = "\n".join(
-                [*(a.question for a in earlier), *(a.text for a in earlier), question]
+                [
+                    *(a.question for a in earlier),
+                    *(strip_markers(a.text) for a in earlier),
+                    question,
+                ]
             )
             verification = verify("".join(pieces), sources, context)
             refused = verification.label == AnswerLabel.NOT_FOUND
             if holding and held:
-                yield TokenEvent(NOT_FOUND_TEXT if refused else held)
+                # The verdict's text has no sentinel; a bare refusal shows NOT_FOUND_TEXT.
+                yield TokenEvent(NOT_FOUND_TEXT if refused else verification.text)
             cited = sorted({n for p in verification.paragraphs for n in p.citations})
             answer = self._answer(
                 question,
