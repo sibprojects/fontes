@@ -39,7 +39,8 @@ SENTINEL = "NOT_FOUND"
 # underscore, any case) after `[n]` markers, `*`, `_` and whitespace, not run into a longer word.
 _SENTINEL_WORD = r"NOT[ _-]FOUND"
 _SENTINEL_PARAGRAPH = re.compile(rf"(?:[\s*_]|\[\d+\])*{_SENTINEL_WORD}(?![^\W_])", re.I)
-_SENTINEL_PREFIX_LEAD = re.compile(r"^[\s*_]+")
+_SENTINEL_PREFIX_LEAD = re.compile(r"^(?:[\s*_]|\[\s*\d+(?:\s*[,，]\s*\d+)*\s*\])+")
+_UNFINISHED_MARKER = re.compile(r"\[[\d\s,，]*$")
 
 
 @dataclass(frozen=True)
@@ -55,9 +56,13 @@ def strip_markers(text: str) -> str:
 
 
 def is_sentinel_prefix(text: str) -> bool:
-    """Whether `text` may still turn out to be a refusal: it is, after leading whitespace, `*`
-    and `_`, a prefix of the sentinel, or starts with the whole sentinel."""
-    body = _SENTINEL_PREFIX_LEAD.sub("", text, count=1).upper().replace(" ", "_").replace("-", "_")
+    """Whether `text` may still turn out to be a refusal: after leading whitespace, `*`, `_` and
+    `[n]` markers it is a prefix of the sentinel, starts with the whole sentinel, or is an
+    unfinished marker (`[`, `[1`, `[1,`)."""
+    rest = _SENTINEL_PREFIX_LEAD.sub("", text, count=1)
+    if _UNFINISHED_MARKER.match(rest):
+        return True
+    body = rest.upper().replace(" ", "_").replace("-", "_")
     return body.startswith(SENTINEL) or SENTINEL.startswith(body)
 
 

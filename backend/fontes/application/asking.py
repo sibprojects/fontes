@@ -12,7 +12,7 @@ from fontes.application.ports.embeddings import Embedder
 from fontes.application.ports.llm import LLMProvider
 from fontes.application.ports.questions import QuestionRepository
 from fontes.application.prompting import build_prompt
-from fontes.application.verification import verify
+from fontes.application.verification import is_sentinel_prefix, verify
 from fontes.domain.answers import Answer, AnswerLabel, Citation, Paragraph
 
 NOT_FOUND_TEXT = "I could not find anything about this in your documents."
@@ -115,19 +115,34 @@ class AskService:
         else:
             prompt = build_prompt(question, hits, earlier)
             pieces: list[str] = []
+            # The answer may be a bare refusal (NOT_FOUND): hold the text back while it could
+            # still be one, so the sentinel is never shown. Once ruled out, stream as it comes.
+            held = ""
+            holding = True
             async for piece in self._llm.stream(prompt.system, prompt.user):
                 pieces.append(piece)
-                yield TokenEvent(piece)
+                if not piece:
+                    continue
+                if not holding:
+                    yield TokenEvent(piece)
+                    continue
+                held += piece
+                if not is_sentinel_prefix(held):
+                    holding = False
+                    yield TokenEvent(held)
             # The title is part of what the model saw; so are the earlier turns and the question.
             sources = [f"{h.document_title}\n{h.chunk.text}" for h in hits]
             context = "\n".join(
                 [*(a.question for a in earlier), *(a.text for a in earlier), question]
             )
             verification = verify("".join(pieces), sources, context)
+            refused = verification.label == AnswerLabel.NOT_FOUND
+            if holding and held:
+                yield TokenEvent(NOT_FOUND_TEXT if refused else held)
             cited = sorted({n for p in verification.paragraphs for n in p.citations})
             answer = self._answer(
                 question,
-                verification.text,
+                NOT_FOUND_TEXT if refused else verification.text,
                 verification.label,
                 started,
                 follow_up_of,

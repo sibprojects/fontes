@@ -323,11 +323,27 @@ def test_words_starting_like_the_sentinel_are_kept(text: str) -> None:
     assert [p.text for p in result.paragraphs] == [text]
 
 
-@pytest.mark.parametrize("text", ["", " *No", "not_", "NOT FOUND", "NOT_FOUND."])
+@pytest.mark.parametrize(
+    "text",
+    [
+        "",
+        " *No",
+        "not_",
+        "NOT FOUND",
+        "NOT_FOUND.",
+        "[1] NOT",
+        "[1]",
+        "[",
+        "[1",
+        "[1][2] not_found",
+        "[1,",
+        "[1, 2] NOT_F",
+    ],
+)
 def test_is_sentinel_prefix(text: str) -> None:
     assert is_sentinel_prefix(text)
 
 
-@pytest.mark.parametrize("text", ["Note", "Nothing", "The"])
+@pytest.mark.parametrize("text", ["Note", "Nothing", "The", "[1] The", "[note]"])
 def test_is_not_sentinel_prefix(text: str) -> None:
     assert not is_sentinel_prefix(text)

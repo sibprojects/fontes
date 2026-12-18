@@ -334,3 +334,48 @@ async def test_a_follow_up_may_echo_numbers_of_the_earlier_turns() -> None:
     answer = _verdict(await _collect(world.service.ask("And X?", parent.id, earlier)))
     assert answer.label == AnswerLabel.SUPPORTED
     assert answer.paragraphs[0].unmatched == ()
+
+
+async def _ask_pieces(pieces: list[str], text: str = "X is the answer.") -> list[AskEvent]:
+    world = World(FakeLLM(pieces))
+    await world.add_ready(text=text)
+    return await _collect(world.service.ask("What is X?"))
+
+
+def _tokens(events: list[AskEvent]) -> list[TokenEvent]:
+    return [e for e in events if isinstance(e, TokenEvent)]
+
+
+@pytest.mark.parametrize("pieces", [["NOT", "_FO", "UND [1]"], ["[1] ", "NOT_FOUND"]])
+async def test_sentinel_refusal_is_stored_as_not_found(pieces: list[str]) -> None:
+    events = await _ask_pieces(pieces)
+    assert _tokens(events) == [TokenEvent(NOT_FOUND_TEXT)]
+    answer = _verdict(events)
+    assert answer.label == AnswerLabel.NOT_FOUND
+    assert answer.text == NOT_FOUND_TEXT
+    assert (answer.paragraphs, answer.citations) == ((), ())
+    assert (answer.provider, answer.model) == ("fake", "fake-1")
+
+
+@pytest.mark.parametrize("pieces", [["No", "te: 90 [1]."], ["Not", " all ", "of it [1]."]])
+async def test_text_that_only_starts_like_the_sentinel_streams_unchanged(
+    pieces: list[str],
+) -> None:
+    events = await _ask_pieces(pieces, text="90 and all of it")
+    assert "".join(t.text for t in _tokens(events)) == "".join(pieces)
+
+
+async def test_streaming_starts_once_the_sentinel_is_ruled_out() -> None:
+    events = await _ask_pieces(["The", " kettle [1]."])
+    assert _tokens(events)[0] == TokenEvent("The")
+
+
+async def test_empty_pieces_make_no_empty_tokens() -> None:
+    events = await _ask_pieces(["", "The", "", " kettle [1]."])
+    assert [t.text for t in _tokens(events)] == ["The", " kettle [1]."]
+
+
+async def test_partial_refusal_streams_the_rest() -> None:
+    events = await _ask_pieces(["NOT_FOUND", "\n\nA 90 [1]."], text="It is 90.")
+    assert "".join(t.text for t in _tokens(events)) == "NOT_FOUND\n\nA 90 [1]."
+    assert _verdict(events).label == AnswerLabel.PARTIALLY_SUPPORTED
