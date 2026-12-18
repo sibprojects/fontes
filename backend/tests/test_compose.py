@@ -105,8 +105,16 @@ def test_ci_pulls_the_chat_model_before_the_smoke_test() -> None:
 def test_smoke_fails_when_the_model_is_never_asked() -> None:
     smoke = (COMPOSE.parent / "scripts" / "smoke.sh").read_text(encoding="utf-8")
     lines = smoke.splitlines()
-    (i,) = [n for n, line in enumerate(lines) if '"label": "not_found"' in line]
+    (i,) = [n for n, line in enumerate(lines) if '"provider":null' in line]
     assert "exit 1" in "\n".join(lines[i : i + 4])
+
+
+def test_smoke_checks_the_model_was_asked_not_the_label() -> None:
+    # A refusal by the model is a valid not_found; only a null provider means it was never asked.
+    smoke = (COMPOSE.parent / "scripts" / "smoke.sh").read_text(encoding="utf-8")
+    assert "/questions/$question_id" in smoke
+    assert '"provider":null' in smoke
+    assert '"label": "not_found"' not in smoke
 
 
 def test_ask_min_score_default() -> None:

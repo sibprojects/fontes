@@ -63,10 +63,10 @@ if [[ "$status" != ready ]]; then
   exit 1
 fi
 
-# Ask about the random line. Any label but not_found will do: this checks the wiring
-# (embed, search, stream from the chat model, verify, store), not the answer. The question
-# names a line of the document just uploaded, so a working stack always finds it; not_found
-# would mean the chat model was never asked.
+# Ask about the random line. Any answer will do: this checks the wiring (embed, search, stream
+# from the chat model, verify, store), not the answer. The question names a line of the document
+# just uploaded, so a working stack finds it and asks the model. A refusal from the model is a
+# valid not_found; a stored answer with no provider means the model was never asked.
 question="What does the smoke test say about $line?"
 echo "asking: $question"
 answer="$(curl -fsS -N --max-time "$ASK_TIMEOUT_SECONDS" -H 'content-type: application/json' \
@@ -76,8 +76,14 @@ if [[ "$answer" == *'event: error'* || "$answer" != *'event: verdict'* ]]; then
   echo "asking did not end with a verdict" >&2
   exit 1
 fi
-if [[ "$answer" == *'"label": "not_found"'* ]]; then
-  echo "the chat model was never asked (not_found)" >&2
+question_id="$(printf '%s' "$answer" | sed -n 's/.*"question_id": "\([^"]*\)".*/\1/p')"
+if [[ -z "$question_id" ]]; then
+  echo "the verdict has no question_id" >&2
+  exit 1
+fi
+stored="$(curl -fsS "$BASE/questions/$question_id")"
+if [[ "$stored" == *'"provider":null'* ]]; then
+  echo "the chat model was never asked (no provider on the stored answer)" >&2
   exit 1
 fi
 history="$(curl -fsS "$BASE/questions")"
