@@ -142,9 +142,9 @@ A blank question, or one over 2000 characters, is rejected with `422` before any
 | `supported` | Every paragraph cites a real source |
 | `partially_supported` | Some paragraphs do, some don't |
 | `unsupported` | No paragraph does |
-| `not_found` | Nothing relevant was found, so the model was not asked |
+| `not_found` | Nothing relevant was found, so the model was not asked, or the model replied `NOT_FOUND` |
 
-Verification checks that each claim *points at* a source, not that the source says it. The source excerpt is in the verdict's `citations`, so a reader can check.
+Verification checks that each claim *points at* a source. It also checks numbers: a paragraph whose number is not in the sources it cites is not supported, and the answer shows which number ("Not in the cited source: 70"). Other claims are not checked against the source text. The source excerpt is in the verdict's `citations`, so a reader can check.
 
 **Not found.** If no chunk scores at least `ASK_MIN_SCORE`, the model is not called at all. The answer is "I could not find anything about this in your documents." with the label `not_found`, and it is stored in the history like any other answer. The model is also asked to reply `NOT_FOUND` when the sources do not answer; such an answer is labelled `not_found` too.
 
@@ -286,34 +286,40 @@ Each answerable question is checked for:
 
 For an off-topic question, the check **not_found** passes when nothing was found. There is no second model judging the answers, so the scores are repeatable and free. The cost is that a correct answer worded differently from the expected fact counts as a miss.
 
-Baseline, 2026-11-30, `qwen2.5:7b` on Ollama with an RTX 3070 Ti and the default settings. The two runs did not give the same result:
+Measured on 2026-12-18 with `qwen2.5:7b` on Ollama with an RTX 3070 Ti and the default settings, two runs on the 32 questions. Both gave the same result:
 
 | check | run 1 | run 2 |
 |---|---|---|
-| found | 22/22 | 22/22 |
-| cited | 21/22 | 21/22 |
-| supported | 22/22 | 22/22 |
-| facts | 20/22 | 19/22 |
-| language | 22/22 | 22/22 |
-| not_found | 4/4 | 4/4 |
+| found | 24/24 | 24/24 |
+| cited | 23/24 | 23/24 |
+| supported | 23/24 | 23/24 |
+| facts | 21/24 | 21/24 |
+| language | 21/24 | 21/24 |
+| not_found | 8/8 | 8/8 |
+| **passed** | 27/32 | 27/32 |
 
-24 and 23 of 26 passed; the median answer took 0.4 s. Both follow-ups passed in both runs, as did the standalone cases they compare with. The misses:
+The median answer took 0.4 s and 0.3 s. Before the answer checks (`NOT_FOUND`, the number check, `ASK_MIN_SCORE` 0.45 instead of 0.42), the same 32 questions gave 24/32 twice on 2026-12-17, with the same model and hardware. The four near off-topic questions (toaster, dishwasher, roses, parking) were answered with "the sources do not say", labelled `supported` or `unsupported`; now the model replies `NOT_FOUND` and all 8 off-topic questions pass. The first baseline, on 2026-11-30 with 26 questions, gave 24/26 and 23/26.
+
+The misses:
 - **`kettle-vinegar`**, both runs. The answer is right ("no, use citric acid") but leaves out the warranty, which is the fact the case expects.
-- **`garden-en`**, both runs. The English question does not reach the Russian document, which scores below `ASK_MIN_SCORE`. The model then says the sources have no answer but still writes `[1]`, so the refusal is labelled `supported`.
-- **`kettle-ru`**, run 2 only. The model gave 70 °C for oolong, the green-tea value from the same table, and cited the right source, so the answer was labelled `supported`. Verification checks that each paragraph cites a source the model was given, not that the source says what the paragraph claims.
+- **`garden-en-fee`** and **`garden-en-noise`**, both runs. The English question now reaches the Russian document, but the model answers in Russian. The prompt asks for the language of the question and the model does not follow it when the sources are in another language. The facts are right in the fee case; in the noise case the answer leaves out the hours.
+- **`garden-en`**, both runs. It now reaches the document too (the lower `ASK_MIN_SCORE`), but the answer is in Russian and misses the expected facts.
+- **`garden-late-fee`**, both runs, and a loss: it passed both runs on 2026-12-17. The answer ("0,1 % в день") has no source marker, so it is labelled `unsupported`. The verification does its job here; the model skipped the citation.
 
-Cross-language retrieval, refusals with a marker and a wrong value from the right source are the weak spots this set shows.
+Weak spots that remain: the language of an answer to a question asked in the other language than the document, and claims that are not numbers. The number check does not see a wrong word or a wrong date written in words. A number the model derives (a sum, a conversion) is not in the sources and is flagged as not found there, although it may be right.
 
-The public demo answers with `qwen2.5:3b` on the CPU. Measured on 2026-12-08 with Ollama limited to 4 CPUs (a Ryzen 9 5900XT): 20/26 passed, median answer 8.8 s.
+The public demo answers with `qwen2.5:3b` on the CPU. Measured on 2026-12-18 with Ollama limited to 4 CPUs (a Ryzen 9 5900XT): 25/32 passed, median answer 7.5 s.
 
 | check | result |
 |---|---|
-| found | 22/22 |
-| cited | 20/22 |
-| supported | 18/22 |
-| facts | 20/22 |
-| language | 21/22 |
-| not_found | 4/4 |
+| found | 23/24 |
+| cited | 23/24 |
+| supported | 20/24 |
+| facts | 21/24 |
+| language | 20/24 |
+| not_found | 8/8 |
+
+The model shows its limits: `garden-en` came back empty and labelled `not_found`, three kettle answers had a paragraph without a marker (`partially_supported`), and `kettle-ru` mixed English into a Russian answer. The 2026-12-08 run on 26 questions gave 20/26 with the same model and hardware.
 
 `qwen2.5:1.5b` passed 10/26 because it rarely cites a source, which is why the demo does not use it.
 

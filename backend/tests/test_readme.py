@@ -109,4 +109,13 @@ def test_eval_section_has_the_demo_model() -> None:
     text = README.read_text(encoding="utf-8")
     section = text.split("## Answer quality", 1)[1].split("\n## ", 1)[0]
     assert "qwen2.5:3b" in section
-    assert "20/26" in section
+    assert "25/32" in section
+    assert "2026-12-18" in section
+
+
+def test_eval_section_has_the_after_runs() -> None:
+    text = README.read_text(encoding="utf-8")
+    section = text.split("## Answer quality", 1)[1].split("\n## ", 1)[0]
+    assert section.count("27/32") >= 2
+    assert "24/32" in section
+    assert "NOT_FOUND" in section
