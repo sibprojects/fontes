@@ -302,8 +302,8 @@ The median answer took 0.4 s and 0.3 s. Before the answer checks (`NOT_FOUND`, t
 
 The misses:
 - **`kettle-vinegar`**, both runs. The answer is right ("no, use citric acid") but leaves out the warranty, which is the fact the case expects.
-- **`garden-en-fee`** and **`garden-en-noise`**, both runs. The English question now reaches the Russian document, but the model answers in Russian. The prompt asks for the language of the question and the model does not follow it when the sources are in another language. The facts are right in the fee case; in the noise case the answer leaves out the hours.
-- **`garden-en`**, both runs. It now reaches the document too (the lower `ASK_MIN_SCORE`), but the answer is in Russian and misses the expected facts.
+- **`garden-en-fee`** and **`garden-en-noise`**, both runs, the same as before the answer checks. The English question reaches the Russian document (as before), but the model answers in Russian. The prompt asks for the language of the question and the model does not follow it when the sources are in another language. The facts are right in the fee case; in the noise case the answer leaves out the hours.
+- **`garden-en`**, both runs. Unlike the two above, it newly reaches the document (the lower `ASK_MIN_SCORE`); before, the model refused. But the answer is in Russian and misses the expected facts.
 - **`garden-late-fee`**, both runs, and a loss: it passed both runs on 2026-12-17. The answer ("0,1 % в день") has no source marker, so it is labelled `unsupported`. The verification does its job here; the model skipped the citation.
 
 Weak spots that remain: the language of an answer to a question asked in the other language than the document, and claims that are not numbers. The number check does not see a wrong word or a wrong date written in words. A number the model derives (a sum, a conversion) is not in the sources and is flagged as not found there, although it may be right.
