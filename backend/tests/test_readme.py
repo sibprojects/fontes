@@ -119,3 +119,9 @@ def test_eval_section_has_the_after_runs() -> None:
     assert section.count("27/32") >= 2
     assert "24/32" in section
     assert "NOT_FOUND" in section
+
+
+def test_readme_admits_a_number_from_elsewhere_in_the_source_passes() -> None:
+    text = README.read_text(encoding="utf-8")
+    assert "from elsewhere in the same cited source still passes" in text
+    assert '"unmatched": []' in text

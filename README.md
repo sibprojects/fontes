@@ -117,7 +117,7 @@ event: token
 data: {"text": " [1]."}
 
 event: verdict
-data: {"question_id": "…", "label": "supported", "paragraphs": [{"text": "Run `make install` [1].", "supported": true, "citations": [1]}], "citations": [{"n": 1, "document_id": "…", "document_title": "guide.md", "location": "Install", "url": null, "excerpt": "…"}]}
+data: {"question_id": "…", "label": "supported", "paragraphs": [{"text": "Run `make install` [1].", "supported": true, "citations": [1], "unmatched": []}], "citations": [{"n": 1, "document_id": "…", "document_title": "guide.md", "location": "Install", "url": null, "excerpt": "…"}]}
 ```
 
 - **`token`** events carry the answer as the model writes it. This text is provisional.
@@ -132,19 +132,19 @@ A blank question, or one over 2000 characters, is rejected with `422` before any
 
 - **Valid markers.** A marker that names one of the sources given to the model is kept. A group like `[2, 1]` is rewritten as `[2][1]`.
 - **Invalid markers.** A marker that names a source the model never saw, such as `[9]` when there were 6 sources, is removed from the text.
-- **Paragraphs.** A paragraph is `supported` if at least one valid marker is left in it.
+- **Paragraphs.** A paragraph is `supported` if at least one valid marker is left in it and every number in it appears in the cited sources.
 - **Code.** Brackets inside code (`` `arr[0]` `` or a fenced block) and indexes such as `a[2]` are not markers: they are left as they are and never count as citations. A fenced block is one paragraph even with blank lines inside.
 - **Fullwidth markers** such as `【1】` count too and are rewritten as `[1]`.
 - **Lead-in lines.** A single line ending in `:` right before a list ("Here is how:", `**Steps:**`) counts as supported if the list cites a source. A line that also makes a claim ("It holds 9 litres. Here is how:") does not.
 
 | Label | Meaning |
 |---|---|
-| `supported` | Every paragraph cites a real source |
+| `supported` | Every paragraph cites a real source, and every number in it appears in the cited sources |
 | `partially_supported` | Some paragraphs do, some don't |
 | `unsupported` | No paragraph does |
 | `not_found` | Nothing relevant was found, so the model was not asked, or the model replied `NOT_FOUND` |
 
-Verification checks that each claim *points at* a source. It also checks numbers: a paragraph whose number is not in the sources it cites is not supported, and the answer shows which number ("Not in the cited source: 70"). Other claims are not checked against the source text. The source excerpt is in the verdict's `citations`, so a reader can check.
+Verification checks that each claim *points at* a source. It also checks numbers: a paragraph whose number is not in the sources it cites is not supported, and the answer shows which number ("Not in the cited source: 70"). It only asks whether the number appears in the cited source, not whether it answers the question. Other claims are not checked against the source text. The source excerpt is in the verdict's `citations`, so a reader can check.
 
 **Not found.** If no chunk scores at least `ASK_MIN_SCORE`, the model is not called at all. The answer is "I could not find anything about this in your documents." with the label `not_found`, and it is stored in the history like any other answer. The model is also asked to reply `NOT_FOUND` when the sources do not answer; such an answer is labelled `not_found` too.
 
@@ -306,7 +306,7 @@ The misses:
 - **`garden-en`**, both runs. Unlike the two above, it newly reaches the document (the lower `ASK_MIN_SCORE`); before, the model refused. But the answer is in Russian and misses the expected facts.
 - **`garden-late-fee`**, both runs, and a loss: it passed both runs on 2026-12-17. The answer ("0,1 % в день") has no source marker, so it is labelled `unsupported`. The verification does its job here; the model skipped the citation.
 
-Weak spots that remain: the language of an answer to a question asked in the other language than the document, and claims that are not numbers. The number check does not see a wrong word or a wrong date written in words. A number the model derives (a sum, a conversion) is not in the sources and is flagged as not found there, although it may be right.
+Weak spots that remain: the language of an answer to a question asked in the other language than the document, and claims that are not numbers. The number check does not see a wrong word or a wrong date written in words. A number the model derives (a sum, a conversion) is not in the sources and is flagged as not found there, although it may be right. A number taken from elsewhere in the same cited source still passes: the green-tea temperature from the same table, given for oolong, is in the source, and the check only asks whether the number appears there.
 
 The public demo answers with `qwen2.5:3b` on the CPU. Measured on 2026-12-18 with Ollama limited to 4 CPUs (a Ryzen 9 5900XT): 25/32 passed, median answer 7.5 s.
 
@@ -319,7 +319,7 @@ The public demo answers with `qwen2.5:3b` on the CPU. Measured on 2026-12-18 wit
 | language | 20/24 |
 | not_found | 8/8 |
 
-The model shows its limits: `garden-en` came back empty and labelled `not_found`, three kettle answers had a paragraph without a marker (`partially_supported`), and `kettle-ru` mixed English into a Russian answer. The 2026-12-08 run on 26 questions gave 20/26 with the same model and hardware.
+The model shows its limits: `garden-en` was labelled `not_found` (it took 4.8 s against about 0.2 s for answers never sent to the model, so the model was asked and most likely replied `NOT_FOUND`), three kettle answers had a paragraph without a marker (`partially_supported`), and `kettle-ru` mixed English into a Russian answer. The 2026-12-08 run on 26 questions gave 20/26 with the same model and hardware.
 
 `qwen2.5:1.5b` passed 10/26 because it rarely cites a source, which is why the demo does not use it.
 
