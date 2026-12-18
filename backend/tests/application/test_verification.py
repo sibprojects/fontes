@@ -300,6 +300,16 @@ def test_numbers_with_several_comma_or_space_groups_are_one_number() -> None:
         "Not found: the sources only cover kettles [1].",
         "NOT-FOUND",
         " _not found_ ",
+        "`NOT_FOUND`",
+        '"NOT_FOUND"',
+        "'NOT_FOUND'",
+        "«NOT_FOUND»",
+        "- NOT_FOUND",
+        "* NOT_FOUND",
+        "1. NOT_FOUND",
+        "2) NOT_FOUND",
+        "> NOT_FOUND",
+        "> `NOT_FOUND`",
     ],
 )
 def test_sentinel_answer_is_not_found(text: str) -> None:
@@ -316,7 +326,14 @@ def test_sentinel_paragraph_is_dropped_and_caps_the_label() -> None:
 
 
 @pytest.mark.parametrize(
-    "text", ["Nothing in it is hot [1].", "Note: 90 [1].", "NOT_FOUNDATION [1]"]
+    "text",
+    [
+        "Nothing in it is hot [1].",
+        "Note: 90 [1].",
+        "NOT_FOUNDATION [1]",
+        "`NOT_FOUNDATION` [1]",
+        "- NOT_FOUNDATION [1]",
+    ],
 )
 def test_words_starting_like_the_sentinel_are_kept(text: str) -> None:
     result = verify(text, ["Plain 90"])
@@ -338,12 +355,22 @@ def test_words_starting_like_the_sentinel_are_kept(text: str) -> None:
         "[1][2] not_found",
         "[1,",
         "[1, 2] NOT_F",
+        "`NOT",
+        '"NOT_FOUND"',
+        "- NOT_F",
+        "* NOT",
+        "1. NOT",
+        "> NOT",
+        "> `NOT_FOUND`",
+        "1.",
     ],
 )
 def test_is_sentinel_prefix(text: str) -> None:
     assert is_sentinel_prefix(text)
 
 
-@pytest.mark.parametrize("text", ["Note", "Nothing", "The", "[1] The", "[note]"])
+@pytest.mark.parametrize(
+    "text", ["Note", "Nothing", "The", "[1] The", "[note]", "- Note", "`The", "1 minute"]
+)
 def test_is_not_sentinel_prefix(text: str) -> None:
     assert not is_sentinel_prefix(text)

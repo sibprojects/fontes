@@ -38,8 +38,11 @@ SENTINEL = "NOT_FOUND"
 # What a model writes instead of an answer: the sentinel (a space or hyphen may stand for the
 # underscore, any case) after `[n]` markers, `*`, `_` and whitespace, not run into a longer word.
 _SENTINEL_WORD = r"NOT[ _-]FOUND"
-_SENTINEL_PARAGRAPH = re.compile(rf"(?:[\s*_]|\[\d+\])*{_SENTINEL_WORD}(?![^\W_])", re.I)
-_SENTINEL_PREFIX_LEAD = re.compile(r"^(?:[\s*_]|\[\s*\d+(?:\s*[,，]\s*\d+)*\s*\])+")
+# What may stand before it: whitespace, emphasis, a quote or backtick, a quote block `>`, a list
+# bullet or number. A closing quote or backtick after it is not a word character, so it is fine.
+_SENTINEL_LEAD = r"[\s*_`\"'«»>+-]|\d+[.)]"
+_SENTINEL_PARAGRAPH = re.compile(rf"(?:{_SENTINEL_LEAD}|\[\d+\])*{_SENTINEL_WORD}(?![^\W_])", re.I)
+_SENTINEL_PREFIX_LEAD = re.compile(rf"^(?:{_SENTINEL_LEAD}|\[\s*\d+(?:\s*[,，]\s*\d+)*\s*\])+")
 _UNFINISHED_MARKER = re.compile(r"\[[\d\s,，]*$")
 
 
@@ -56,8 +59,9 @@ def strip_markers(text: str) -> str:
 
 
 def is_sentinel_prefix(text: str) -> bool:
-    """Whether `text` may still turn out to be a refusal: after leading whitespace, `*`, `_` and
-    `[n]` markers it is a prefix of the sentinel, starts with the whole sentinel, or is an
+    """Whether `text` may still turn out to be a refusal: after the leading characters a refusal
+    may carry (whitespace, `*`, `_`, quotes, backticks, `>`, a list bullet or number, `[n]`) it is
+    a prefix of the sentinel, starts with the whole sentinel, or is an
     unfinished marker (`[`, `[1`, `[1,`)."""
     rest = _SENTINEL_PREFIX_LEAD.sub("", text, count=1)
     if _UNFINISHED_MARKER.match(rest):
