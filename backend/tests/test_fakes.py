@@ -36,6 +36,10 @@ from tests.quota_contract import (  # noqa: F401
 )
 from tests.repository_contract import (  # noqa: F401
     test_list_by_status_oldest_first,
+    test_list_unpublished_picks_old_queued_unpublished_only,
+    test_published_at_round_trips,
+    test_reset_for_retry_only_from_failed,
+    test_return_attempt_only_from_processing,
     test_set_status_clears_error,
     test_set_status_missing_returns_false,
     test_set_status_with_error,

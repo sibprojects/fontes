@@ -3,7 +3,7 @@ import builtins
 import hashlib
 import logging
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from uuid import UUID
 
@@ -99,14 +99,17 @@ class DocumentService:
 
     async def _queued(self, doc: Document) -> AddResult:
         # The document is already saved as queued; if the broker is down, the worker's
-        # startup sweep publishes it later, so the upload itself still succeeds.
+        # relay publishes it later, so the upload itself still succeeds.
+        published_at = None
         try:
             # Bounded: a broker that accepts but never confirms must not hang the upload.
             async with asyncio.timeout(self._publish_timeout):
                 await self._publisher.publish_ingest(doc.id)
+            published_at = self._clock()
+            await self._repo.set_published(doc.id, published_at)
         except Exception as exc:
             log.warning("Could not publish document %s for ingestion: %r", doc.id, exc)
-        return AddResult(doc, created=True)
+        return AddResult(replace(doc, published_at=published_at), created=True)
 
     async def list(self) -> list[Document]:
         return await self._repo.list()

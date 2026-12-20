@@ -1,7 +1,8 @@
 import builtins
+from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, delete, select, update
+from sqlalchemy import ColumnElement, delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -27,6 +28,7 @@ def _to_row(doc: Document) -> DocumentRow:
         error=doc.error,
         attempts=doc.attempts,
         created_at=doc.created_at,
+        published_at=doc.published_at,
     )
 
 
@@ -42,6 +44,7 @@ def _to_domain(row: DocumentRow) -> Document:
         url=row.url,
         error=row.error,
         attempts=row.attempts,
+        published_at=row.published_at,
     )
 
 
@@ -115,6 +118,49 @@ class SqlDocumentRepository:
                 .order_by(DocumentRow.created_at, DocumentRow.id)
             )
             return [_to_domain(r) for r in rows]
+
+    async def set_published(self, id: UUID, at: datetime | None) -> None:
+        async with self._sessions.begin() as session:
+            await session.execute(
+                update(DocumentRow).where(DocumentRow.id == id).values(published_at=at)
+            )
+
+    async def list_unpublished(self, created_before: datetime) -> builtins.list[Document]:
+        async with self._sessions() as session:
+            rows = await session.scalars(
+                select(DocumentRow)
+                .where(
+                    DocumentRow.status == DocumentStatus.QUEUED.value,
+                    DocumentRow.published_at.is_(None),
+                    DocumentRow.created_at < created_before,
+                )
+                .order_by(DocumentRow.created_at, DocumentRow.id)
+            )
+            return [_to_domain(r) for r in rows]
+
+    async def return_attempt(self, id: UUID) -> bool:
+        async with self._sessions.begin() as session:
+            result = await session.execute(
+                update(DocumentRow)
+                .where(DocumentRow.id == id, DocumentRow.status == DocumentStatus.PROCESSING.value)
+                .values(
+                    status=DocumentStatus.QUEUED.value,
+                    attempts=func.greatest(DocumentRow.attempts - 1, 0),
+                    error=None,
+                )
+                .returning(DocumentRow.id)
+            )
+            return result.first() is not None
+
+    async def reset_for_retry(self, id: UUID) -> Document | None:
+        async with self._sessions.begin() as session:
+            row = await session.scalar(
+                update(DocumentRow)
+                .where(DocumentRow.id == id, DocumentRow.status == DocumentStatus.FAILED.value)
+                .values(status=DocumentStatus.QUEUED.value, attempts=0, error=None)
+                .returning(DocumentRow)
+            )
+            return _to_domain(row) if row else None
 
     async def _first(self, condition: ColumnElement[bool]) -> Document | None:
         async with self._sessions() as session:

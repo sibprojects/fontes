@@ -122,7 +122,7 @@ async def test_add_url_and_duplicate(svc: DocumentService) -> None:
 async def test_list_newest_first(
     repo: InMemoryDocumentRepository, storage: InMemoryFileStorage
 ) -> None:
-    times = iter([T0, T1])
+    times = iter([T0, T0, T1, T1])  # created, published, for each of the two documents
     svc = DocumentService(
         repo,
         storage,
@@ -229,6 +229,46 @@ async def test_upload_succeeds_when_publish_fails(
     assert r.created
     stored = await repo.get(r.document.id)
     assert stored is not None and stored.status == DocumentStatus.QUEUED
+
+
+async def test_upload_marks_published_after_confirm(
+    svc: DocumentService, repo: InMemoryDocumentRepository
+) -> None:
+    r = await svc.upload("a.pdf", b"x")
+    stored = await repo.get(r.document.id)
+    assert stored is not None and stored.published_at == T0
+
+
+async def test_upload_leaves_unpublished_when_publish_fails(
+    repo: InMemoryDocumentRepository, storage: InMemoryFileStorage
+) -> None:
+    svc = DocumentService(
+        repo, storage, InMemoryChunkRepository(repo), FakePublisher(fail=True), max_upload_bytes=100
+    )
+    r = await svc.upload("a.pdf", b"x")
+    assert r.created
+    stored = await repo.get(r.document.id)
+    assert stored is not None and stored.published_at is None
+
+
+async def test_add_url_marks_published_after_confirm(
+    svc: DocumentService, repo: InMemoryDocumentRepository
+) -> None:
+    r = await svc.add_url("https://e.com/x")
+    stored = await repo.get(r.document.id)
+    assert stored is not None and stored.published_at == T0
+
+
+async def test_add_url_leaves_unpublished_when_publish_fails(
+    repo: InMemoryDocumentRepository, storage: InMemoryFileStorage
+) -> None:
+    svc = DocumentService(
+        repo, storage, InMemoryChunkRepository(repo), FakePublisher(fail=True), max_upload_bytes=100
+    )
+    r = await svc.add_url("https://e.com/x")
+    assert r.created
+    stored = await repo.get(r.document.id)
+    assert stored is not None and stored.published_at is None
 
 
 class HangingPublisher:

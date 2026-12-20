@@ -78,6 +78,7 @@ class Document:
     url: str | None
     error: str | None = None
     attempts: int = 0
+    published_at: datetime | None = None
 
     @classmethod
     def from_upload(cls, filename: str, content_hash: str, now: datetime) -> "Document":

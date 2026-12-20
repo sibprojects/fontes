@@ -62,6 +62,39 @@ class InMemoryDocumentRepository:
             (d for d in self.rows.values() if d.status == status), key=lambda d: d.created_at
         )
 
+    async def set_published(self, id: UUID, at: datetime | None) -> None:
+        if (doc := self.rows.get(id)) is not None:
+            self.rows[id] = replace(doc, published_at=at)
+
+    async def list_unpublished(self, created_before: datetime) -> builtins.list[Document]:
+        return sorted(
+            (
+                d
+                for d in self.rows.values()
+                if d.status == DocumentStatus.QUEUED
+                and d.published_at is None
+                and d.created_at < created_before
+            ),
+            key=lambda d: d.created_at,
+        )
+
+    async def return_attempt(self, id: UUID) -> bool:
+        doc = self.rows.get(id)
+        if doc is None or doc.status != DocumentStatus.PROCESSING:
+            return False
+        self.rows[id] = replace(
+            doc, status=DocumentStatus.QUEUED, attempts=max(doc.attempts - 1, 0), error=None
+        )
+        return True
+
+    async def reset_for_retry(self, id: UUID) -> Document | None:
+        doc = self.rows.get(id)
+        if doc is None or doc.status != DocumentStatus.FAILED:
+            return None
+        doc = replace(doc, status=DocumentStatus.QUEUED, attempts=0, error=None)
+        self.rows[id] = doc
+        return doc
+
 
 class InMemoryChunkRepository:
     def __init__(self, documents: InMemoryDocumentRepository) -> None:

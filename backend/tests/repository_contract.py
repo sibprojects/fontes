@@ -79,3 +79,58 @@ async def test_start_processing_skips_failed(repo: DocumentRepository) -> None:
     assert await repo.start_processing(d.id) is None
     got = await repo.get(d.id)
     assert got is not None and (got.status, got.error) == (DocumentStatus.FAILED, "corrupt PDF")
+
+
+async def test_published_at_round_trips(repo: DocumentRepository) -> None:
+    d = await _queued(repo)
+    assert (await repo.get(d.id) or d).published_at is None
+    await repo.set_published(d.id, T0)
+    got = await repo.get(d.id)
+    assert got is not None and got.published_at == T0
+    await repo.set_published(d.id, None)
+    got = await repo.get(d.id)
+    assert got is not None and got.published_at is None
+
+
+async def test_list_unpublished_picks_old_queued_unpublished_only(repo: DocumentRepository) -> None:
+    old = await _queued(repo, "a.pdf", T0)
+    await _queued(repo, "b.pdf", T0 + timedelta(seconds=60))
+    published = await _queued(repo, "c.pdf", T0)
+    await repo.set_published(published.id, T0)
+    failed = await _queued(repo, "d.pdf", T0)
+    await repo.set_status(failed.id, DocumentStatus.FAILED, "boom")
+    got = await repo.list_unpublished(T0 + timedelta(seconds=30))
+    assert [d.id for d in got] == [old.id]
+
+
+async def test_return_attempt_only_from_processing(repo: DocumentRepository) -> None:
+    d = await _queued(repo)
+    await repo.set_status(d.id, DocumentStatus.QUEUED, "old error")
+    await repo.start_processing(d.id)
+    assert await repo.return_attempt(d.id) is True
+    got = await repo.get(d.id)
+    assert got is not None
+    assert (got.status, got.attempts, got.error) == (DocumentStatus.QUEUED, 0, None)
+
+    ready = await _queued(repo, "r.pdf")
+    await repo.set_status(ready.id, DocumentStatus.READY)
+    before = await repo.get(ready.id)
+    assert await repo.return_attempt(ready.id) is False
+    assert await repo.get(ready.id) == before
+
+    assert await repo.return_attempt(uuid4()) is False
+
+
+async def test_reset_for_retry_only_from_failed(repo: DocumentRepository) -> None:
+    d = await _queued(repo)
+    for _ in range(3):
+        await repo.start_processing(d.id)
+    await repo.set_status(d.id, DocumentStatus.FAILED, "boom")
+    reset = await repo.reset_for_retry(d.id)
+    assert reset is not None
+    assert (reset.status, reset.attempts, reset.error) == (DocumentStatus.QUEUED, 0, None)
+    assert await repo.get(d.id) == reset
+
+    before = await repo.get(d.id)
+    assert await repo.reset_for_retry(d.id) is None
+    assert await repo.get(d.id) == before

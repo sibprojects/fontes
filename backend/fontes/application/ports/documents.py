@@ -1,4 +1,5 @@
 import builtins
+from datetime import datetime
 from typing import Protocol
 from uuid import UUID
 
@@ -41,6 +42,28 @@ class DocumentRepository(Protocol):
 
     async def list_by_status(self, status: DocumentStatus) -> builtins.list[Document]:
         """Documents with this status, oldest first."""
+        ...
+
+    async def set_published(self, id: UUID, at: datetime | None) -> None:
+        """Record (or clear) when the broker confirmed the document's message."""
+        ...
+
+    async def list_unpublished(self, created_before: datetime) -> builtins.list[Document]:
+        """Queued documents the broker never confirmed, created before the cutoff, oldest first."""
+        ...
+
+    async def return_attempt(self, id: UUID) -> bool:
+        """Put a processing document back to queued, refunding its attempt and clearing the error.
+
+        Return False if it is missing or not processing.
+        """
+        ...
+
+    async def reset_for_retry(self, id: UUID) -> Document | None:
+        """Move a failed document to queued with zero attempts and no error.
+
+        Return the updated document, or None if it is missing or not failed.
+        """
         ...
 
 
