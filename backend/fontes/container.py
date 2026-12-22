@@ -178,6 +178,7 @@ def build_worker(
         logged(service.handle),
         max_crashes=settings.ingest_max_attempts,
         prefetch=settings.worker_prefetch,
+        give_back=service.return_attempt,
     )
 
     async def close() -> None:

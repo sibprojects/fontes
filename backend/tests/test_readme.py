@@ -129,3 +129,7 @@ def test_readme_admits_a_number_from_elsewhere_in_the_source_passes() -> None:
 
 def test_readme_names_the_relay_interval() -> None:
     assert "WORKER_RELAY_INTERVAL_SECONDS" in README.read_text(encoding="utf-8")
+
+
+def test_readme_names_the_stop_grace() -> None:
+    assert "WORKER_STOP_GRACE_SECONDS" in README.read_text(encoding="utf-8")

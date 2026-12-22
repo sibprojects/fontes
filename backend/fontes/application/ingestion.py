@@ -70,6 +70,10 @@ class IngestionService:
             return await self._finish(doc.id, DocumentStatus.FAILED, error)
         return await self._finish(doc.id, DocumentStatus.READY, None)
 
+    async def return_attempt(self, document_id: UUID) -> None:
+        """Give back the attempt of a document cut off mid-processing by a clean stop."""
+        await self._repo.return_attempt(document_id)
+
     async def requeue_unfinished(self) -> int:
         """Publish every queued or processing document; meant for worker startup.
 

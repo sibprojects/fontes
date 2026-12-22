@@ -189,3 +189,75 @@ async def test_relay_publishes_a_document_added_while_running(
         await repo.add(doc)
         ready = await until(repo, doc, lambda d: d.status == DocumentStatus.READY)
     assert ready.published_at is not None
+
+
+class Sleeper:
+    async def process(self, doc: Document) -> None:
+        await asyncio.sleep(0.5)
+
+
+class Stuck:
+    async def process(self, doc: Document) -> None:
+        await asyncio.Event().wait()
+
+
+async def _stop_when_processing(
+    repo: SqlDocumentRepository,
+    settings: Settings,
+    processor: DocumentProcessor,
+    doc: Document,
+) -> None:
+    stop = asyncio.Event()
+    task = asyncio.create_task(build_worker(settings, processor, embedder=FakeEmbedder()).run(stop))
+    try:
+        await until(repo, doc, lambda d: d.status == DocumentStatus.PROCESSING)
+    finally:
+        stop.set()
+        await asyncio.wait_for(task, timeout=WAIT_SECONDS)
+
+
+async def _stored_queued(
+    repo: SqlDocumentRepository, settings: Settings, name: str, data: bytes
+) -> Document:
+    doc = Document.from_upload(name, f"hash-{name}", now=datetime.now(UTC))
+    assert doc.storage_key is not None
+    await LocalFileStorage(settings.storage_dir).save(doc.storage_key, data)
+    await repo.add(doc)
+    return doc
+
+
+async def test_clean_stop_finishes_the_document_in_flight(
+    repo: SqlDocumentRepository, settings: Settings
+) -> None:
+    settings = settings.model_copy(update={"worker_stop_grace_seconds": 5.0})
+    doc = await _stored_queued(repo, settings, "a.md", b"# a\n\nText.")
+    await _stop_when_processing(repo, settings, Sleeper(), doc)
+    done = await repo.get(doc.id)
+    assert done is not None
+    assert (done.status, done.attempts) == (DocumentStatus.READY, 1)
+
+
+async def test_cut_off_document_gets_its_attempt_back(
+    repo: SqlDocumentRepository, settings: Settings
+) -> None:
+    settings = settings.model_copy(update={"worker_stop_grace_seconds": 0.3})
+    doc = await _stored_queued(repo, settings, "a.md", b"# a\n\nText.")
+    await _stop_when_processing(repo, settings, Stuck(), doc)
+    back = await repo.get(doc.id)
+    assert back is not None
+    assert (back.status, back.attempts, back.error) == (DocumentStatus.QUEUED, 0, None)
+    # The message was requeued, not lost: a worker that can process takes it from there.
+    async with running_worker(settings):
+        ready = await until(repo, doc, lambda d: d.status == DocumentStatus.READY)
+    assert ready.attempts == 1
+
+
+async def test_stop_with_nothing_in_flight_returns_at_once(settings: Settings) -> None:
+    settings = settings.model_copy(update={"worker_stop_grace_seconds": 25.0})
+    stop = asyncio.Event()
+    task = asyncio.create_task(build_worker(settings, embedder=FakeEmbedder()).run(stop))
+    await asyncio.sleep(1.0)  # let it connect and start consuming
+    began = time.monotonic()
+    stop.set()
+    await asyncio.wait_for(task, timeout=WAIT_SECONDS)
+    assert time.monotonic() - began < 2.0

@@ -13,7 +13,7 @@ log = logging.getLogger(__name__)
 
 class Consumer(Protocol):
     async def start(self) -> None: ...
-    async def stop(self) -> None: ...
+    async def stop(self, grace: float) -> None: ...
 
 
 class Worker:
@@ -45,7 +45,7 @@ class Worker:
             if relay is not None:
                 relay.cancel()
                 await asyncio.gather(relay, return_exceptions=True)
-            await self._consumer.stop()
+            await self._consumer.stop(self._stop_grace)
             await self._close()
             log.info("Worker stopped")
 

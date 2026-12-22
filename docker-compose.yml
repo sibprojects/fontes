@@ -144,6 +144,8 @@ services:
     image: fontes-backend
     command: ["python", "-m", "fontes.worker"]
     restart: unless-stopped
+    # Longer than WORKER_STOP_GRACE_SECONDS (25), so a clean stop is not cut short by SIGKILL.
+    stop_grace_period: 30s
     environment:
       DATABASE_URL: postgresql+asyncpg://fontes:fontes@postgres:5432/fontes
       RABBITMQ_URL: amqp://fontes:fontes@rabbitmq:5672/

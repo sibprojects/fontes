@@ -82,10 +82,15 @@ async def _count(connection: AmqpConnection, queue: str) -> int:
     return count
 
 
+async def _no_give_back(document_id: UUID) -> None: ...
+
+
 def _consumer(
     connection: AmqpConnection, topology: Topology, handler: ScriptedHandler, max_crashes: int = 3
 ) -> IngestConsumer:
-    return IngestConsumer(connection, topology, handler, max_crashes=max_crashes, prefetch=1)
+    return IngestConsumer(
+        connection, topology, handler, max_crashes=max_crashes, prefetch=1, give_back=_no_give_back
+    )
 
 
 async def test_declare_is_idempotent(amqp: tuple[AmqpConnection, Topology]) -> None:
@@ -115,7 +120,7 @@ async def test_published_message_is_consumed_and_acked(
         await eventually(lambda: len(handler.calls) == 1)
         assert handler.calls[0][0] == document_id
     finally:
-        await consumer.stop()
+        await consumer.stop(1.0)
     assert await _count(connection, topology.main) == 0
 
 
@@ -129,7 +134,7 @@ async def test_retry_comes_back_after_ttl(amqp: tuple[AmqpConnection, Topology])
         await AmqpPublisher(connection, topology).publish_ingest(document_id)
         await eventually(lambda: len(handler.calls) == 2)
     finally:
-        await consumer.stop()
+        await consumer.stop(1.0)
     (first_id, first_at), (second_id, second_at) = handler.calls
     assert first_id == second_id == document_id
     # TTL is 0.2 s; leave slack for clock granularity (~15 ms on Windows).
@@ -148,7 +153,7 @@ async def test_dead_letter_lands_in_dlq_with_error(amqp: tuple[AmqpConnection, T
         await AmqpPublisher(connection, topology).publish_ingest(document_id)
         message = await _get(connection, topology.dlq)
     finally:
-        await consumer.stop()
+        await consumer.stop(1.0)
     assert json.loads(message.body) == {"document_id": str(document_id)}
     assert message.headers["x-fontes-error"] == "corrupt"
     assert await _count(connection, topology.dlq) == 0
@@ -166,7 +171,7 @@ async def test_poison_message_goes_to_dlq(amqp: tuple[AmqpConnection, Topology])
         )
         message = await _get(connection, topology.dlq)
     finally:
-        await consumer.stop()
+        await consumer.stop(1.0)
     assert message.body == b"not json"
     assert "x-fontes-error" in message.headers
     assert handler.calls == []
@@ -188,7 +193,7 @@ async def test_deeply_nested_body_goes_to_dlq(amqp: tuple[AmqpConnection, Topolo
         await AmqpPublisher(connection, topology).publish_ingest(document_id)
         await eventually(lambda: len(handler.calls) == 1)
     finally:
-        await consumer.stop()
+        await consumer.stop(1.0)
     assert message.body == b"[" * 100_000
     assert "RecursionError" in message.headers["x-fontes-error"]
     assert handler.calls[0][0] == document_id
@@ -205,7 +210,7 @@ async def test_handler_crash_is_retried_then_dead_lettered(
         await AmqpPublisher(connection, topology).publish_ingest(uuid4())
         message = await _get(connection, topology.dlq)
     finally:
-        await consumer.stop()
+        await consumer.stop(1.0)
     assert len(handler.calls) == 3
     assert message.headers["x-fontes-error"] == "RuntimeError: db down"
 
@@ -221,7 +226,7 @@ async def test_unacked_message_is_redelivered_after_consumer_dies(
     document_id = uuid4()
     await AmqpPublisher(connection, topology).publish_ingest(document_id)
     await eventually(lambda: len(stuck.calls) == 1)
-    await first.stop()  # dies holding the unacked message
+    await first.stop(0.0)  # dies holding the unacked message
 
     healthy = ScriptedHandler(ACK)
     second = _consumer(connection, topology, healthy)
@@ -229,7 +234,7 @@ async def test_unacked_message_is_redelivered_after_consumer_dies(
     try:
         await eventually(lambda: len(healthy.calls) == 1)
     finally:
-        await second.stop()
+        await second.stop(1.0)
         release.set()
     assert healthy.calls[0][0] == document_id
 

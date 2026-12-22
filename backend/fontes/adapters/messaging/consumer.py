@@ -1,5 +1,7 @@
+import asyncio
 import logging
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
 from uuid import UUID
 
 from aio_pika.abc import AbstractIncomingMessage, AbstractQueue, AbstractRobustChannel
@@ -17,6 +19,15 @@ from fontes.application.ingestion import IngestOutcome, IngestResult
 log = logging.getLogger(__name__)
 
 
+@dataclass
+class _InFlight:
+    document_id: UUID
+    message: AbstractIncomingMessage
+    task: "asyncio.Future[IngestResult]"
+    done: asyncio.Event = field(default_factory=asyncio.Event)
+    cut: bool = False
+
+
 class IngestConsumer:
     """Feeds the main queue to `handle` and carries out its decision.
 
@@ -31,12 +42,15 @@ class IngestConsumer:
         handle: Callable[[UUID], Awaitable[IngestResult]],
         max_crashes: int,
         prefetch: int,
+        give_back: Callable[[UUID], Awaitable[None]],
     ) -> None:
         self._connection = connection
         self._topology = topology
         self._handle = handle
         self._max_crashes = max_crashes
         self._prefetch = prefetch
+        self._give_back = give_back
+        self._inflight: _InFlight | None = None
         self._channel: AbstractRobustChannel | None = None
         self._queue: AbstractQueue | None = None
         self._tag: str | None = None
@@ -49,13 +63,46 @@ class IngestConsumer:
         self._queue = await self._channel.get_queue(self._topology.main)
         self._tag = await self._queue.consume(self._on_message)
 
-    async def stop(self) -> None:
-        """Stop taking messages; any still unacked go back to the queue with the channel."""
-        if self._queue is not None and self._tag is not None:
-            await self._queue.cancel(self._tag)
-        if self._channel is not None:
-            await self._channel.close()
+    async def stop(self, grace: float) -> None:
+        """Stop taking messages and give the handler in flight `grace` seconds to finish.
+
+        A handler that finishes in time has its outcome carried out before the channel closes.
+        One that does not is cancelled, its attempt is handed back and its message requeued.
+        """
+        try:
+            if self._queue is not None and self._tag is not None:
+                await self._queue.cancel(self._tag)
+        except Exception:
+            log.warning("Could not cancel the consumer", exc_info=True)
+        current = self._inflight
+        if current is not None:
+            try:
+                await asyncio.wait_for(current.done.wait(), grace)
+            except TimeoutError:
+                await self._cut_off(current)
+        try:
+            if self._channel is not None:
+                await self._channel.close()
+        except Exception:
+            log.warning("Could not close the channel", exc_info=True)
         self._channel = self._queue = self._tag = None
+
+    async def _cut_off(self, current: _InFlight) -> None:
+        if current.task.done():
+            # Only its outcome is still being carried out; closing the channel requeues the
+            # message if that does not finish.
+            return
+        current.cut = True
+        current.task.cancel()
+        await asyncio.wait({current.task}, timeout=5.0)
+        try:
+            await self._give_back(current.document_id)
+        except Exception:
+            log.exception("Could not give back the attempt of %s", current.document_id)
+        try:
+            await current.message.nack(requeue=True)
+        except Exception:
+            log.warning("Could not requeue %s", current.document_id, exc_info=True)
 
     async def _on_message(self, message: AbstractIncomingMessage) -> None:
         try:
@@ -67,8 +114,23 @@ class IngestConsumer:
             await self._forward(message, self._topology.dlq, f"{type(exc).__name__}: {exc}")
             return
 
+        current = _InFlight(document_id, message, asyncio.ensure_future(self._handle(document_id)))
+        self._inflight = current
         try:
-            result = await self._handle(document_id)
+            await self._carry_out(message, document_id, current)
+        finally:
+            self._inflight = None
+            current.done.set()
+
+    async def _carry_out(
+        self, message: AbstractIncomingMessage, document_id: UUID, current: _InFlight
+    ) -> None:
+        try:
+            result = await current.task
+        except asyncio.CancelledError:
+            if current.cut:
+                return  # `stop` gives the attempt back and requeues the message
+            raise
         except Exception as exc:
             crashes = _int_header(message, CRASHES_HEADER) + 1
             log.exception("Handler crashed on %s (crash %d)", document_id, crashes)

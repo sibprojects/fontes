@@ -119,3 +119,7 @@ def test_smoke_checks_the_model_was_asked_not_the_label() -> None:
 
 def test_ask_min_score_default() -> None:
     assert "ASK_MIN_SCORE: ${ASK_MIN_SCORE:-0.42}" in _service("api")
+
+
+def test_worker_has_a_stop_grace_period() -> None:
+    assert re.search(r"^    stop_grace_period: 30s$", _service("worker"), re.M)

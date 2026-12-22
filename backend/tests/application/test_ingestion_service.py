@@ -187,3 +187,12 @@ async def test_requeue_unfinished_marks_published() -> None:
     doc = await _queued(repo)
     await _service(repo, FakeProcessor()).requeue_unfinished()
     assert (await _stored(repo, doc)).published_at == NOW
+
+
+async def test_return_attempt_delegates_to_the_repository() -> None:
+    repo = InMemoryDocumentRepository()
+    doc = await _queued(repo)
+    assert await repo.start_processing(doc.id) is not None
+    await _service(repo, FakeProcessor()).return_attempt(doc.id)
+    back = await _stored(repo, doc)
+    assert (back.status, back.attempts) == (DocumentStatus.QUEUED, 0)
