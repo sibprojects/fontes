@@ -18,6 +18,8 @@ class Settings(BaseSettings):
     ingest_max_attempts: int = 3
     ingest_retry_delay_ms: int = 5000
     worker_prefetch: int = 1
+    worker_relay_interval_seconds: float = 15.0
+    worker_stop_grace_seconds: float = 25.0
     publish_timeout_seconds: float = 3.0
     # Fixed by migration 0002; a different model dimension needs a new migration.
     embedding_dimension: int = 1024

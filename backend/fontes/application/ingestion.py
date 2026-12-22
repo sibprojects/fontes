@@ -1,4 +1,6 @@
+from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from uuid import UUID
 
@@ -9,6 +11,13 @@ from fontes.application.ports.ingestion import (
     PermanentIngestionError,
 )
 from fontes.domain.documents import DocumentStatus
+
+# A document younger than this may still be on its way to the broker from the API.
+RELAY_MIN_AGE = timedelta(seconds=30)
+
+
+def _utc_now() -> datetime:
+    return datetime.now(UTC)
 
 
 class IngestOutcome(StrEnum):
@@ -32,11 +41,13 @@ class IngestionService:
         processor: DocumentProcessor,
         publisher: MessagePublisher,
         max_attempts: int,
+        clock: Callable[[], datetime] = _utc_now,
     ) -> None:
         self._repo = repo
         self._processor = processor
         self._publisher = publisher
         self._max_attempts = max_attempts
+        self._clock = clock
 
     async def handle(self, document_id: UUID) -> IngestResult:
         doc = await self._repo.start_processing(document_id)
@@ -71,7 +82,19 @@ class IngestionService:
         ]
         for doc in unfinished:
             await self._publisher.publish_ingest(doc.id)
+            await self._repo.set_published(doc.id, self._clock())
         return len(unfinished)
+
+    async def relay_unpublished(self) -> int:
+        """Publish queued documents whose message never reached the broker.
+
+        A failed publish propagates; documents already published stay marked.
+        """
+        pending = await self._repo.list_unpublished(self._clock() - RELAY_MIN_AGE)
+        for doc in pending:
+            await self._publisher.publish_ingest(doc.id)
+            await self._repo.set_published(doc.id, self._clock())
+        return len(pending)
 
     async def _finish(
         self, document_id: UUID, status: DocumentStatus, error: str | None

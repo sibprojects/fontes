@@ -125,3 +125,7 @@ def test_readme_admits_a_number_from_elsewhere_in_the_source_passes() -> None:
     text = README.read_text(encoding="utf-8")
     assert "from elsewhere in the same cited source still passes" in text
     assert '"unmatched": []' in text
+
+
+def test_readme_names_the_relay_interval() -> None:
+    assert "WORKER_RELAY_INTERVAL_SECONDS" in README.read_text(encoding="utf-8")

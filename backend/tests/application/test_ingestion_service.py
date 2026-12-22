@@ -1,5 +1,7 @@
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from uuid import uuid4
+
+import pytest
 
 from fontes.application.ingestion import IngestionService, IngestOutcome, IngestResult
 from fontes.application.ports.ingestion import PermanentIngestionError
@@ -14,7 +16,9 @@ def _service(
     processor: FakeProcessor,
     publisher: FakePublisher | None = None,
 ) -> IngestionService:
-    return IngestionService(repo, processor, publisher or FakePublisher(), max_attempts=3)
+    return IngestionService(
+        repo, processor, publisher or FakePublisher(), max_attempts=3, clock=lambda: NOW
+    )
 
 
 async def _queued(repo: InMemoryDocumentRepository, name: str = "a.pdf") -> Document:
@@ -144,3 +148,42 @@ async def test_redelivery_past_attempt_limit_dead_letters_without_processing() -
     assert processor.calls == 0
     got = await _stored(repo, doc)
     assert (got.status, got.error) == (DocumentStatus.FAILED, "Gave up after 3 attempts")
+
+
+async def _unpublished(repo: InMemoryDocumentRepository, name: str, age: float) -> Document:
+    doc = Document.from_upload(name, f"hash-{name}", now=NOW - timedelta(seconds=age))
+    await repo.add(doc)
+    return doc
+
+
+async def test_relay_publishes_old_unpublished_queued_and_marks_them() -> None:
+    repo, publisher = InMemoryDocumentRepository(), FakePublisher()
+    doc = await _unpublished(repo, "a.pdf", 60)
+    assert await _service(repo, FakeProcessor(), publisher).relay_unpublished() == 1
+    assert publisher.published == [doc.id]
+    assert (await _stored(repo, doc)).published_at == NOW
+
+
+async def test_relay_ignores_published_and_young_documents() -> None:
+    repo, publisher = InMemoryDocumentRepository(), FakePublisher()
+    old = await _unpublished(repo, "a.pdf", 60)
+    await repo.set_published(old.id, NOW)
+    await _unpublished(repo, "b.pdf", 10)
+    assert await _service(repo, FakeProcessor(), publisher).relay_unpublished() == 0
+    assert publisher.published == []
+
+
+async def test_relay_publish_failure_propagates() -> None:
+    repo = InMemoryDocumentRepository()
+    doc = await _unpublished(repo, "a.pdf", 60)
+    service = _service(repo, FakeProcessor(), FakePublisher(fail=True))
+    with pytest.raises(ConnectionError):
+        await service.relay_unpublished()
+    assert (await _stored(repo, doc)).published_at is None
+
+
+async def test_requeue_unfinished_marks_published() -> None:
+    repo = InMemoryDocumentRepository()
+    doc = await _queued(repo)
+    await _service(repo, FakeProcessor()).requeue_unfinished()
+    assert (await _stored(repo, doc)).published_at == NOW

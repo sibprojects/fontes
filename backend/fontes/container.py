@@ -186,7 +186,13 @@ def build_worker(
             await own_embedder.aclose()
         await engine.dispose()
 
-    return Worker(service, consumer, close)
+    return Worker(
+        service,
+        consumer,
+        close,
+        relay_interval=settings.worker_relay_interval_seconds,
+        stop_grace=settings.worker_stop_grace_seconds,
+    )
 
 
 def build_llm(settings: Settings) -> OllamaLLM | ClaudeLLM:

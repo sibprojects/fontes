@@ -65,3 +65,9 @@ def test_demo_with_claude(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("DEMO_MODE", "true")
     s = Settings(_env_file=None, llm_provider="claude", anthropic_api_key="k")
     assert s.demo_mode is True
+
+
+def test_worker_relay_and_stop_defaults() -> None:
+    settings = Settings(_env_file=None)
+    assert settings.worker_relay_interval_seconds == 15.0
+    assert settings.worker_stop_grace_seconds == 25.0

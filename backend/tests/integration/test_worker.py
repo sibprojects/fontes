@@ -2,7 +2,7 @@ import asyncio
 import time
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -173,3 +173,19 @@ async def test_failing_processor_ends_failed_in_dlq(
         assert dlq.declaration_result.message_count == 1
     finally:
         await connection.close()
+
+
+async def test_relay_publishes_a_document_added_while_running(
+    repo: SqlDocumentRepository, settings: Settings
+) -> None:
+    settings = settings.model_copy(update={"worker_relay_interval_seconds": 0.2})
+    async with running_worker(settings):
+        # Its message never reached the broker, and the worker's startup sweep is long past.
+        doc = Document.from_upload(
+            "late.md", "hash-late", now=datetime.now(UTC) - timedelta(seconds=60)
+        )
+        assert doc.storage_key is not None
+        await LocalFileStorage(settings.storage_dir).save(doc.storage_key, b"# late\n\nFound.")
+        await repo.add(doc)
+        ready = await until(repo, doc, lambda d: d.status == DocumentStatus.READY)
+    assert ready.published_at is not None
