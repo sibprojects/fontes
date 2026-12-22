@@ -261,3 +261,25 @@ async def test_stop_with_nothing_in_flight_returns_at_once(settings: Settings) -
     stop.set()
     await asyncio.wait_for(task, timeout=WAIT_SECONDS)
     assert time.monotonic() - began < 2.0
+
+
+async def test_cut_off_gives_back_every_document_in_flight(
+    repo: SqlDocumentRepository, settings: Settings
+) -> None:
+    settings = settings.model_copy(update={"worker_stop_grace_seconds": 0.3, "worker_prefetch": 2})
+    docs = [
+        await _stored_queued(repo, settings, f"{n}.md", f"# {n}\n\nText.".encode())
+        for n in ("a", "b")
+    ]
+    stop = asyncio.Event()
+    task = asyncio.create_task(build_worker(settings, Stuck(), embedder=FakeEmbedder()).run(stop))
+    try:
+        for doc in docs:
+            await until(repo, doc, lambda d: d.status == DocumentStatus.PROCESSING)
+    finally:
+        stop.set()
+        await asyncio.wait_for(task, timeout=WAIT_SECONDS)
+    for doc in docs:
+        back = await repo.get(doc.id)
+        assert back is not None
+        assert (back.status, back.attempts, back.error) == (DocumentStatus.QUEUED, 0, None)

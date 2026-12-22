@@ -19,7 +19,7 @@ from fontes.application.ingestion import IngestOutcome, IngestResult
 log = logging.getLogger(__name__)
 
 
-@dataclass
+@dataclass(eq=False)
 class _InFlight:
     document_id: UUID
     message: AbstractIncomingMessage
@@ -50,7 +50,7 @@ class IngestConsumer:
         self._max_crashes = max_crashes
         self._prefetch = prefetch
         self._give_back = give_back
-        self._inflight: _InFlight | None = None
+        self._inflight: set[_InFlight] = set()
         self._channel: AbstractRobustChannel | None = None
         self._queue: AbstractQueue | None = None
         self._tag: str | None = None
@@ -74,12 +74,16 @@ class IngestConsumer:
                 await self._queue.cancel(self._tag)
         except Exception:
             log.warning("Could not cancel the consumer", exc_info=True)
-        current = self._inflight
-        if current is not None:
-            try:
-                await asyncio.wait_for(current.done.wait(), grace)
-            except TimeoutError:
-                await self._cut_off(current)
+        pending = list(self._inflight)
+        if pending:
+            _, unfinished = await asyncio.wait(
+                [asyncio.ensure_future(c.done.wait()) for c in pending], timeout=grace
+            )
+            for waiter in unfinished:
+                waiter.cancel()
+            for current in pending:
+                if not current.done.is_set():
+                    await self._cut_off(current)
         try:
             if self._channel is not None:
                 await self._channel.close()
@@ -115,11 +119,11 @@ class IngestConsumer:
             return
 
         current = _InFlight(document_id, message, asyncio.ensure_future(self._handle(document_id)))
-        self._inflight = current
+        self._inflight.add(current)
         try:
             await self._carry_out(message, document_id, current)
         finally:
-            self._inflight = None
+            self._inflight.discard(current)
             current.done.set()
 
     async def _carry_out(
