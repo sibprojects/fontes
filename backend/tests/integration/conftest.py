@@ -12,17 +12,37 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from fontes.adapters.messaging.connection import AmqpConnection
 from fontes.adapters.messaging.topology import Topology
 from fontes.adapters.persistence.documents import SqlDocumentRepository
-from fontes.config import Settings
+from fontes.config import Settings, get_settings
+from tests.integration import database
 
 BACKEND = Path(__file__).resolve().parents[2]
 
 
 @pytest.fixture(scope="session")
-def migrated() -> None:
+def test_database() -> str:
+    """Own database on the dev server, so the tests never truncate the developer's data."""
+    url = database.test_database_url(Settings().database_url)
+    database.create_if_missing(url)
+    return url
+
+
+@pytest.fixture(autouse=True)
+def _use_test_database(test_database: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Per test, not per session: unit tests must keep seeing the default settings.
+    monkeypatch.setenv("DATABASE_URL", test_database)
+    get_settings.cache_clear()
+
+
+@pytest.fixture(scope="session")
+def migrated(test_database: str) -> None:
     # env.py drives its own event loop, so run it outside the test loop.
     cfg = Config(str(BACKEND / "alembic.ini"))
     cfg.set_main_option("script_location", str(BACKEND / "alembic"))
-    asyncio.run(asyncio.to_thread(command.upgrade, cfg, "head"))
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("DATABASE_URL", test_database)
+        get_settings.cache_clear()
+        asyncio.run(asyncio.to_thread(command.upgrade, cfg, "head"))
+    get_settings.cache_clear()
 
 
 @pytest.fixture

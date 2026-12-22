@@ -361,6 +361,8 @@ docker compose up -d postgres rabbitmq
 cd backend && uv run pytest -m integration
 ```
 
+They run against their own `fontes_test` database, created on first run on the same Postgres server, and never touch your `fontes` database.
+
 CI runs all of the above, backend and frontend, on every push and pull request to `main`. A second job then builds the images, starts the whole stack with Compose and runs `scripts/smoke.sh`, which checks that the UI is served and its `/api` proxy works, uploads a file, waits for it to become `ready` with real Ollama embeddings (the stack pulls `bge-m3`, and the job pulls the chat model in a step of its own), checks that its chunks are stored, then asks one question about the file through `POST /ask` and checks that it ends with a verdict other than `not_found` and lands in the history. CI uses the small `qwen2.5:0.5b` chat model: it checks the wiring, not the quality of answers. You can run the same check against your local stack:
 
 ```bash
