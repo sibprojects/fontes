@@ -1,7 +1,7 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ApiError, addUrl, deleteDocument, listDocuments, uploadDocument } from '../api/client'
+import { ApiError, addUrl, deleteDocument, listDocuments, retryDocument, uploadDocument } from '../api/client'
 import type { DocumentOut } from '../api/types'
 import { DocumentsPage, POLL_MS } from './DocumentsPage'
 
@@ -11,6 +11,7 @@ vi.mock('../api/client', async (importOriginal) => ({
   uploadDocument: vi.fn(),
   addUrl: vi.fn(),
   deleteDocument: vi.fn(),
+  retryDocument: vi.fn(),
 }))
 
 const list = vi.mocked(listDocuments)
@@ -218,6 +219,46 @@ describe('DocumentsPage', () => {
     expect(deleteDocument).not.toHaveBeenCalled()
   })
 
+  it('offers Retry only on a failed document', async () => {
+    list.mockResolvedValue([
+      doc({ id: 'a', title: 'a.md', status: 'failed', error: 'boom' }),
+      doc({ id: 'b', title: 'b.md', status: 'ready' }),
+      doc({ id: 'c', title: 'c.md', status: 'queued' }),
+      doc({ id: 'd', title: 'd.md', status: 'processing' }),
+    ])
+    setup()
+    const failed = (await screen.findByText('a.md')).closest('tr')!
+    expect(within(failed).getByRole('button', { name: 'Retry' })).toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: 'Retry' })).toHaveLength(1)
+  })
+
+  it('retries a failed document, busy meanwhile, then reloads', async () => {
+    list
+      .mockResolvedValueOnce([doc({ status: 'failed', error: 'boom' })])
+      .mockResolvedValue([doc({ status: 'queued', attempts: 0 })])
+    let finish!: () => void
+    vi.mocked(retryDocument).mockImplementation(
+      () => new Promise((resolve) => (finish = () => resolve(doc({ status: 'queued' })))),
+    )
+    const user = setup()
+    await user.click(await screen.findByRole('button', { name: 'Retry' }))
+    expect(retryDocument).toHaveBeenCalledWith('d1')
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Delete' })).toBeDisabled()
+    await act(async () => finish())
+    await waitFor(() => expect(list).toHaveBeenCalledTimes(2))
+    expect(await screen.findByText('queued')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument()
+  })
+
+  it('shows the error when a retry is rejected', async () => {
+    list.mockResolvedValue([doc({ status: 'failed', error: 'boom' })])
+    vi.mocked(retryDocument).mockRejectedValue(new ApiError(409, 'Only a failed document can be retried'))
+    const user = setup()
+    await user.click(await screen.findByRole('button', { name: 'Retry' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Only a failed document can be retried')
+  })
+
   it('shows the empty state', async () => {
     list.mockResolvedValue([])
     setup()
@@ -227,7 +268,7 @@ describe('DocumentsPage', () => {
   })
 
   it('readOnly hides upload, URL and delete', async () => {
-    list.mockResolvedValue([doc({})])
+    list.mockResolvedValue([doc({}), doc({ id: 'f', title: 'f.md', status: 'failed', error: 'boom' })])
     const { unmount } = render(<DocumentsPage readOnly />)
     expect(await screen.findByText('guide.md')).toBeInTheDocument()
     expect(screen.queryByLabelText('File')).not.toBeInTheDocument()
@@ -235,6 +276,7 @@ describe('DocumentsPage', () => {
     expect(screen.queryByRole('button', { name: 'Upload' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Add URL' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument()
     unmount()
     list.mockResolvedValue([])
     render(<DocumentsPage readOnly />)

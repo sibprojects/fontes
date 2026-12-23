@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ApiError, addUrl, deleteDocument, getQuestion, listDocuments, listQuestions, uploadDocument } from './client'
+import { ApiError, addUrl, deleteDocument, getQuestion, listDocuments, listQuestions, retryDocument, uploadDocument } from './client'
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
@@ -46,6 +46,20 @@ describe('client', () => {
     await deleteDocument('d1')
     expect(fetchMock.mock.calls[0][0]).toBe('/api/documents/d1')
     expect(fetchMock.mock.calls[0][1]?.method).toBe('DELETE')
+  })
+
+  it('retryDocument posts to /api/documents/<id>/retry and returns the body', async () => {
+    const fetchMock = stubFetch(json({ id: 'd1', status: 'queued' }))
+    expect(await retryDocument('d1')).toEqual({ id: 'd1', status: 'queued' })
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/documents/d1/retry')
+    expect(fetchMock.mock.calls[0][1]?.method).toBe('POST')
+  })
+
+  it('retryDocument rejects with the detail of a 409', async () => {
+    stubFetch(json({ detail: 'Only a failed document can be retried' }, 409))
+    const error = await retryDocument('d1').catch((e: unknown) => e)
+    expect(error).toBeInstanceOf(ApiError)
+    expect(error).toMatchObject({ status: 409, message: 'Only a failed document can be retried' })
   })
 
   it('listQuestions and getQuestion read /api/questions', async () => {

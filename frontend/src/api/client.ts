@@ -59,6 +59,10 @@ export async function deleteDocument(id: string): Promise<void> {
   await ensureOk(await fetch(`/api/documents/${id}`, { method: 'DELETE' }))
 }
 
+export function retryDocument(id: string): Promise<DocumentOut> {
+  return request(`/documents/${id}/retry`, { method: 'POST' })
+}
+
 export function listQuestions(): Promise<QuestionSummaryOut[]> {
   return request('/questions')
 }

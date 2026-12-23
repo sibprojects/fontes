@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { addUrl, deleteDocument, listDocuments, uploadDocument } from '../api/client'
+import { addUrl, deleteDocument, listDocuments, retryDocument, uploadDocument } from '../api/client'
 import type { DocumentOut } from '../api/types'
 import { errorText, statusText } from '../format'
 
@@ -100,6 +100,10 @@ export function DocumentsPage({ readOnly = false }: { readOnly?: boolean }) {
     await run(() => deleteDocument(doc.id))
   }
 
+  async function onRetry(doc: DocumentOut) {
+    await run(() => retryDocument(doc.id))
+  }
+
   return (
     <section>
       {!readOnly && (
@@ -170,6 +174,11 @@ export function DocumentsPage({ readOnly = false }: { readOnly?: boolean }) {
                 <td>
                   <span className={`status status-${doc.status}`}>{statusText(doc)}</span>
                   {doc.status === 'failed' && doc.error && <div className="doc-error">{doc.error}</div>}
+                  {!readOnly && doc.status === 'failed' && (
+                    <button type="button" disabled={busy} onClick={() => void onRetry(doc)}>
+                      Retry
+                    </button>
+                  )}
                 </td>
                 <td>{new Date(doc.created_at).toLocaleString()}</td>
                 <td>

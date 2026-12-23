@@ -194,7 +194,7 @@ Or put both lines in a `.env` file next to `docker-compose.yml`. No code changes
 
 The web UI in `frontend/` is a small React + TypeScript app built with Vite. It has three areas:
 
-- **Documents:** upload a file or add a URL, watch the status (`queued`, `processing…`, `retry 2/3`, `ready`, `failed` with the reason), delete a document. The list refreshes itself while anything is being ingested.
+- **Documents:** upload a file or add a URL, watch the status (`queued`, `processing…`, `retry 2/3`, `ready`, `failed` with the reason), retry a failed one, delete a document. The list refreshes itself while anything is being ingested.
 - **Ask:** the answer streams in under a "verifying…" mark. When the verdict arrives it is replaced by the verified answer: the label, unsupported paragraphs highlighted, and the sources below; click a source to see the excerpt the model was given.
 - **Follow up:** the button under an answer makes the next question a follow-up to it, shown as a "Following up on: …" chip above the box (× cancels it). The answer then says which question it follows, and the history marks it with ↳. It works on answers opened from the history too.
 - **History:** a sidebar of past questions; click one to see its stored answer and sources.
