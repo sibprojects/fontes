@@ -177,6 +177,11 @@ class InMemoryFileStorage:
         self.files.pop(key, None)
 
 
+class DeleteFailsStorage(InMemoryFileStorage):
+    async def delete(self, key: str) -> None:
+        raise OSError("disk gone")
+
+
 class FakePublisher:
     def __init__(self, fail: bool = False) -> None:
         self.published: list[UUID] = []

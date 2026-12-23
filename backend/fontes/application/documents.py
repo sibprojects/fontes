@@ -147,4 +147,7 @@ class DocumentService:
         if doc is None or not await self._repo.delete(id):
             raise DocumentNotFoundError(f"Document {id} not found")
         if doc.storage_key is not None:
-            await self._storage.delete(doc.storage_key)
+            try:
+                await self._storage.delete(doc.storage_key)
+            except OSError:
+                log.warning("Could not remove file %s of deleted document %s", doc.storage_key, id)

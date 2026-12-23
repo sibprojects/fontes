@@ -1,5 +1,6 @@
 import asyncio
 import hashlib
+import logging
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
@@ -15,6 +16,7 @@ from fontes.application.documents import (
 from fontes.domain.chunks import Chunk
 from fontes.domain.documents import Document, DocumentStatus, UnsupportedSourceError
 from tests.fakes import (
+    DeleteFailsStorage,
     FakePublisher,
     InMemoryChunkRepository,
     InMemoryDocumentRepository,
@@ -359,3 +361,29 @@ async def test_retry_of_a_queued_document_is_refused_and_publishes_nothing(
 async def test_retry_of_a_missing_document(svc: DocumentService) -> None:
     with pytest.raises(DocumentNotFoundError):
         await svc.retry(uuid4())
+
+
+async def test_add_url_dedups_case_variants(svc: DocumentService) -> None:
+    a = await svc.add_url("http://example.com/a")
+    b = await svc.add_url("HTTP://EXAMPLE.com/a")
+    assert a.created and not b.created and a.document.id == b.document.id
+
+
+async def test_delete_survives_a_failing_file_removal(
+    repo: InMemoryDocumentRepository,
+    chunks: InMemoryChunkRepository,
+    publisher: FakePublisher,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    svc = DocumentService(
+        repo,
+        DeleteFailsStorage(),
+        chunks,
+        publisher,
+        max_upload_bytes=1000,
+    )
+    r = await svc.upload("a.pdf", b"x")
+    with caplog.at_level(logging.WARNING):
+        await svc.delete(r.document.id)
+    assert await repo.get(r.document.id) is None
+    assert any(rec.levelno == logging.WARNING for rec in caplog.records)

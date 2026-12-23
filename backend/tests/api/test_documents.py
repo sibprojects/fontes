@@ -10,6 +10,7 @@ from fontes.application.documents import DocumentService
 from fontes.domain.chunks import Chunk
 from fontes.domain.documents import DocumentStatus
 from tests.fakes import (
+    DeleteFailsStorage,
     FakePublisher,
     InMemoryChunkRepository,
     InMemoryDocumentRepository,
@@ -254,3 +255,30 @@ async def test_retry_of_a_document_that_is_not_failed_409(c: AsyncClient) -> Non
     r = await c.post(f"/documents/{doc_id}/retry")
     assert r.status_code == 409
     assert r.json() == {"detail": "Only a failed document can be retried"}
+
+
+async def test_validation_error_detail_is_a_string(c: AsyncClient) -> None:
+    r = await c.post("/documents/url", json={})
+    assert r.status_code == 422
+    assert r.json()["detail"] == "url: Field required"
+
+
+async def test_delete_with_failing_file_removal_returns_204(
+    repo: InMemoryDocumentRepository, chunks: InMemoryChunkRepository
+) -> None:
+    service = DocumentService(
+        repo, DeleteFailsStorage(), chunks, FakePublisher(), max_upload_bytes=LIMIT
+    )
+    app = create_app(
+        [],
+        health_timeout=1.0,
+        documents=service,
+        max_upload_bytes=LIMIT,
+        max_attempts=3,
+        ask=fake_ask_service(repo),
+        question_max_chars=2000,
+    )
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        doc_id = (await client.post("/documents", files=pdf())).json()["id"]
+        assert (await client.delete(f"/documents/{doc_id}")).status_code == 204
+        assert (await client.get("/documents")).json() == []

@@ -87,3 +87,22 @@ def test_from_url() -> None:
 def test_unsupported_message_lists_docx() -> None:
     with pytest.raises(UnsupportedSourceError, match=r"\.docx"):
         source_type_for_filename("a.doc")
+
+
+def test_normalize_url_lowercases_scheme_and_host() -> None:
+    assert normalize_url("HTTP://Example.COM:8080/A/b?Q=1#F") == "http://example.com:8080/A/b?Q=1#F"
+    assert normalize_url("https://User:Pw@EXAMPLE.com/x") == "https://User:Pw@example.com/x"
+
+
+@pytest.mark.parametrize("name", [".pdf", ".PDF"])
+def test_bare_extension_filename(name: str) -> None:
+    assert source_type_for_filename(name) == SourceType.PDF
+    doc = Document.from_upload(name, "h", now=T0)
+    assert doc.title == name
+    assert doc.storage_key is not None and doc.storage_key.endswith(".pdf")
+
+
+@pytest.mark.parametrize("name", [".", ""])
+def test_bare_dot_or_empty_filename_is_unsupported(name: str) -> None:
+    with pytest.raises(UnsupportedSourceError):
+        source_type_for_filename(name)

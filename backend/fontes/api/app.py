@@ -3,6 +3,7 @@ from contextlib import AbstractAsyncContextManager
 from datetime import UTC, date, datetime
 
 from fastapi import FastAPI, Request, status
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from fontes.api import health
@@ -48,6 +49,20 @@ async def _error_response(_: Request, exc: Exception) -> JSONResponse:
     return JSONResponse({"detail": str(exc)}, status_code=code)
 
 
+async def _validation_error_response(_: Request, exc: Exception) -> JSONResponse:
+    assert isinstance(exc, RequestValidationError)
+    messages = []
+    for error in exc.errors():
+        loc = tuple(error["loc"])
+        if loc and loc[0] == "body":
+            loc = loc[1:]
+        where = ".".join(str(part) for part in loc)
+        messages.append(f"{where}: {error['msg']}" if where else str(error["msg"]))
+    return JSONResponse(
+        {"detail": "; ".join(messages)}, status_code=status.HTTP_422_UNPROCESSABLE_CONTENT
+    )
+
+
 def create_app(
     checks: Sequence[HealthCheck],
     health_timeout: float,
@@ -76,6 +91,7 @@ def create_app(
     app.state.today = today
     for exc_class in (DocumentNotFoundError, QuestionNotFoundError, DocumentError):
         app.add_exception_handler(exc_class, _error_response)
+    app.add_exception_handler(RequestValidationError, _validation_error_response)
     app.add_middleware(
         BodySizeLimit,
         path="/documents",
