@@ -51,6 +51,7 @@ async def test_document_writes_are_refused(env: Env, demo: AsyncClient) -> None:
         await demo.post("/documents", files={"file": ("a.md", b"# hi")}),
         await demo.post("/documents/url", json={"url": "https://example.com/a"}),
         await demo.delete(f"/documents/{doc_id}"),
+        await demo.post(f"/documents/{doc_id}/retry"),
     ]
     for r in refused:
         assert r.status_code == 403

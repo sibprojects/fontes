@@ -1,5 +1,6 @@
 import asyncio
 import json
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -9,6 +10,7 @@ from fontes.adapters.messaging.connection import AmqpConnection
 from fontes.adapters.persistence.documents import SqlDocumentRepository
 from fontes.config import Settings
 from fontes.container import build_app
+from fontes.domain.documents import Document, DocumentStatus
 
 pytestmark = pytest.mark.integration
 
@@ -68,3 +70,27 @@ async def test_new_upload_publishes_one_ingest_message(
         assert await queue.get(no_ack=True, fail=False) is None
     finally:
         await connection.close()
+
+
+async def test_retry_requeues_a_failed_document_through_real_wiring(
+    repo: SqlDocumentRepository, settings: Settings
+) -> None:
+    doc = Document.from_url("https://example.com/retry", now=datetime.now(UTC))
+    await repo.add(doc)
+    for _ in range(3):
+        await repo.start_processing(doc.id)
+    await repo.set_status(doc.id, DocumentStatus.FAILED, "boom")
+    app = build_app(settings)
+    async with (
+        app.router.lifespan_context(app),
+        AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c,
+    ):
+        assert (await c.get(f"/documents/{doc.id}/chunks")).json() == []
+        r = await c.post(f"/documents/{doc.id}/retry")
+        assert r.status_code == 200
+        assert (r.json()["status"], r.json()["attempts"], r.json()["error"]) == ("queued", 0, None)
+        assert (await c.get(f"/documents/{doc.id}/chunks")).json() == []
+    stored = await repo.get(doc.id)
+    assert stored is not None
+    assert (stored.status, stored.attempts, stored.error) == (DocumentStatus.QUEUED, 0, None)
+    assert stored.published_at is not None

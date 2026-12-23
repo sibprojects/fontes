@@ -84,6 +84,7 @@ At phone width the history sits above the answer; picking an entry shows the sto
 | `POST` | `/documents/url` | Add a web page by URL: `{"url": "https://..."}` |
 | `GET` | `/documents` | List documents, newest first. Each has `status`, `error`, `attempts` and `max_attempts` (`INGEST_MAX_ATTEMPTS`), so a client can show "retry 2/3" |
 | `GET` | `/documents/{id}/chunks` | The document's chunks in order: `[{"ordinal", "location", "text"}]` (empty until it is `ready`) |
+| `POST` | `/documents/{id}/retry` | Requeue a `failed` document with its attempts reset; `409` if it is not `failed` |
 | `DELETE` | `/documents/{id}` | Delete a document, its stored file and its chunks |
 | `POST` | `/ask` | Ask a question: `{"question": "..."}`, or a follow-up: `{"question": "...", "follow_up_of": "<question id>"}`; the answer streams back as Server-Sent Events (see [Ask](#ask)) |
 | `GET` | `/questions` | The 50 latest questions, newest first: `[{"id", "question", "label", "follow_up_of", "created_at"}]` |
@@ -206,7 +207,7 @@ It is kept deliberately plain, because the frontend is not the point of the proj
 
 Adding a document saves it as `queued` and publishes `{"document_id": "..."}` to RabbitMQ. The `worker` service consumes it, marks the document `processing`, processes it and marks it `ready`. The Postgres row is the source of truth for status; RabbitMQ only carries the work.
 
-Processing means: extract the text, split it into chunks of up to about 1500 characters (with a 200-character overlap), embed each chunk with Ollama, and store the chunks and their vectors in Postgres (pgvector). A rerun replaces a document's chunks, so a retry never leaves duplicates.
+Processing means: extract the text, split it into chunks of up to about 1500 characters (with a 200-character overlap), embed each chunk with Ollama, and store the chunks and their vectors in Postgres (pgvector). A rerun replaces a document's chunks, so a retry never leaves duplicates. A `failed` document can be retried by hand with `POST /documents/{id}/retry`: it goes back to `queued` with its attempts reset and is published again.
 
 | Format | How a chunk is cited |
 |---|---|

@@ -15,7 +15,7 @@ from fontes.application.ports.documents import (
 )
 from fontes.application.ports.ingestion import MessagePublisher
 from fontes.domain.chunks import Chunk
-from fontes.domain.documents import Document, DocumentError, normalize_url
+from fontes.domain.documents import Document, DocumentError, DocumentStatus, normalize_url
 
 log = logging.getLogger(__name__)
 
@@ -29,6 +29,10 @@ class EmptyFileError(DocumentError):
 
 
 class FileTooLargeError(DocumentError):
+    pass
+
+
+class DocumentNotRetryableError(DocumentError):
     pass
 
 
@@ -100,16 +104,35 @@ class DocumentService:
     async def _queued(self, doc: Document) -> AddResult:
         # The document is already saved as queued; if the broker is down, the worker's
         # relay publishes it later, so the upload itself still succeeds.
-        published_at = None
-        try:
-            # Bounded: a broker that accepts but never confirms must not hang the upload.
-            async with asyncio.timeout(self._publish_timeout):
-                await self._publisher.publish_ingest(doc.id)
-            published_at = self._clock()
-            await self._repo.set_published(doc.id, published_at)
-        except Exception as exc:
-            log.warning("Could not publish document %s for ingestion: %r", doc.id, exc)
+        published_at = await self._publish(doc.id)
         return AddResult(replace(doc, published_at=published_at), created=True)
+
+    async def _publish(self, id: UUID) -> datetime | None:
+        """Publish and record it; None when the broker did not confirm in time."""
+        try:
+            # Bounded: a broker that accepts but never confirms must not hang the request.
+            async with asyncio.timeout(self._publish_timeout):
+                await self._publisher.publish_ingest(id)
+            published_at = self._clock()
+            await self._repo.set_published(id, published_at)
+        except Exception as exc:
+            log.warning("Could not publish document %s for ingestion: %r", id, exc)
+            return None
+        return published_at
+
+    async def retry(self, id: UUID) -> Document:
+        doc = await self._repo.get(id)
+        if doc is None:
+            raise DocumentNotFoundError(f"Document {id} not found")
+        if doc.status != DocumentStatus.FAILED:
+            raise DocumentNotRetryableError("Only a failed document can be retried")
+        reset = await self._repo.reset_for_retry(id)
+        if reset is None:  # lost a race with another retry
+            raise DocumentNotRetryableError("Only a failed document can be retried")
+        published_at = await self._publish(id)
+        if published_at is None:
+            await self._repo.set_published(id, None)
+        return replace(reset, published_at=published_at)
 
     async def list(self) -> list[Document]:
         return await self._repo.list()

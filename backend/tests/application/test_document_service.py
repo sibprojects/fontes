@@ -7,6 +7,7 @@ import pytest
 
 from fontes.application.documents import (
     DocumentNotFoundError,
+    DocumentNotRetryableError,
     DocumentService,
     EmptyFileError,
     FileTooLargeError,
@@ -304,3 +305,57 @@ async def test_list_chunks_in_order(svc: DocumentService, chunks: InMemoryChunkR
 async def test_list_chunks_unknown_raises(svc: DocumentService) -> None:
     with pytest.raises(DocumentNotFoundError):
         await svc.list_chunks(uuid4())
+
+
+async def _failed(repo: InMemoryDocumentRepository) -> Document:
+    doc = Document.from_url("https://e.com/x", now=T0)
+    await repo.add(doc)
+    for _ in range(3):
+        await repo.start_processing(doc.id)
+    await repo.set_status(doc.id, DocumentStatus.FAILED, "boom")
+    failed = await repo.get(doc.id)
+    assert failed is not None and failed.attempts == 3
+    return failed
+
+
+async def test_retry_resets_a_failed_document_and_publishes_it(
+    svc: DocumentService, repo: InMemoryDocumentRepository, publisher: FakePublisher
+) -> None:
+    doc = await _failed(repo)
+    returned = await svc.retry(doc.id)
+    stored = await repo.get(doc.id)
+    assert stored is not None
+    for d in (returned, stored):
+        assert (d.status, d.attempts, d.error) == (DocumentStatus.QUEUED, 0, None)
+    assert stored.published_at == T0
+    assert publisher.published == [doc.id]
+
+
+async def test_retry_with_broker_down_leaves_it_for_the_relay(
+    repo: InMemoryDocumentRepository, storage: InMemoryFileStorage
+) -> None:
+    svc = DocumentService(
+        repo, storage, InMemoryChunkRepository(repo), FakePublisher(fail=True), max_upload_bytes=100
+    )
+    doc = await _failed(repo)
+    returned = await svc.retry(doc.id)
+    assert returned.status == DocumentStatus.QUEUED
+    stored = await repo.get(doc.id)
+    assert stored is not None and stored.published_at is None
+
+
+async def test_retry_of_a_queued_document_is_refused_and_publishes_nothing(
+    svc: DocumentService, repo: InMemoryDocumentRepository, publisher: FakePublisher
+) -> None:
+    doc = (await svc.add_url("https://e.com/y")).document
+    publisher.published.clear()
+    before = await repo.get(doc.id)
+    with pytest.raises(DocumentNotRetryableError, match="Only a failed document can be retried"):
+        await svc.retry(doc.id)
+    assert publisher.published == []
+    assert await repo.get(doc.id) == before
+
+
+async def test_retry_of_a_missing_document(svc: DocumentService) -> None:
+    with pytest.raises(DocumentNotFoundError):
+        await svc.retry(uuid4())

@@ -8,6 +8,7 @@ from fontes.api.app import create_app
 from fontes.api.limits import MULTIPART_OVERHEAD_BYTES
 from fontes.application.documents import DocumentService
 from fontes.domain.chunks import Chunk
+from fontes.domain.documents import DocumentStatus
 from tests.fakes import (
     FakePublisher,
     InMemoryChunkRepository,
@@ -220,3 +221,36 @@ async def test_documents_carry_max_attempts(c: AsyncClient) -> None:
     assert created.json()["max_attempts"] == 3
     (listed,) = (await c.get("/documents")).json()
     assert listed["max_attempts"] == 3
+
+
+async def _fail(repo: InMemoryDocumentRepository, doc_id: str) -> None:
+    await repo.start_processing(UUID(doc_id))
+    await repo.set_status(UUID(doc_id), DocumentStatus.FAILED, "boom")
+
+
+async def test_retry_requeues_a_failed_document(
+    c: AsyncClient, repo: InMemoryDocumentRepository
+) -> None:
+    doc_id = (await c.post("/documents", files=pdf())).json()["id"]
+    await _fail(repo, doc_id)
+    r = await c.post(f"/documents/{doc_id}/retry")
+    assert r.status_code == 200
+    body = r.json()
+    assert (body["id"], body["status"], body["attempts"], body["error"]) == (
+        doc_id,
+        "queued",
+        0,
+        None,
+    )
+    assert body["max_attempts"] == 3
+
+
+async def test_retry_unknown_document_404(c: AsyncClient) -> None:
+    assert (await c.post(f"/documents/{uuid4()}/retry")).status_code == 404
+
+
+async def test_retry_of_a_document_that_is_not_failed_409(c: AsyncClient) -> None:
+    doc_id = (await c.post("/documents", files=pdf())).json()["id"]
+    r = await c.post(f"/documents/{doc_id}/retry")
+    assert r.status_code == 409
+    assert r.json() == {"detail": "Only a failed document can be retried"}

@@ -14,6 +14,7 @@ from fontes.api.limits import MULTIPART_OVERHEAD_BYTES, BodySizeLimit, ask_body_
 from fontes.application.asking import AskService, QuestionNotFoundError
 from fontes.application.documents import (
     DocumentNotFoundError,
+    DocumentNotRetryableError,
     DocumentService,
     EmptyFileError,
     FileTooLargeError,
@@ -34,6 +35,7 @@ _ERROR_STATUS: list[tuple[type[Exception], int]] = [
     (DocumentNotFoundError, status.HTTP_404_NOT_FOUND),
     (QuestionNotFoundError, status.HTTP_404_NOT_FOUND),
     (EmptyFileError, status.HTTP_400_BAD_REQUEST),
+    (DocumentNotRetryableError, status.HTTP_409_CONFLICT),
     (FileTooLargeError, status.HTTP_413_CONTENT_TOO_LARGE),
     (UnsupportedSourceError, status.HTTP_415_UNSUPPORTED_MEDIA_TYPE),
     (InvalidUrlError, status.HTTP_422_UNPROCESSABLE_CONTENT),

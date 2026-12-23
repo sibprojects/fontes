@@ -62,6 +62,11 @@ async def list_chunks(document_id: UUID, request: Request) -> list[ChunkOut]:
     return [ChunkOut.from_domain(c, len(chunks)) for c in chunks]
 
 
+@router.post("/{document_id}/retry", dependencies=[Depends(refuse_document_writes)])
+async def retry(document_id: UUID, request: Request) -> DocumentOut:
+    return _out(await _service(request).retry(document_id), request)
+
+
 @router.delete(
     "/{document_id}",
     dependencies=[Depends(refuse_document_writes)],

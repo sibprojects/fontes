@@ -133,3 +133,7 @@ def test_readme_names_the_relay_interval() -> None:
 
 def test_readme_names_the_stop_grace() -> None:
     assert "WORKER_STOP_GRACE_SECONDS" in README.read_text(encoding="utf-8")
+
+
+def test_readme_documents_the_retry_endpoint() -> None:
+    assert "/documents/{id}/retry" in README.read_text(encoding="utf-8")
