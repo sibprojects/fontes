@@ -226,6 +226,16 @@ async def _stored_queued(
     return doc
 
 
+async def _main_queue_depth(settings: Settings) -> int:
+    connection = AmqpConnection(settings.rabbitmq_url, connect_timeout=3.0)
+    try:
+        channel = await (await connection.get()).channel()
+        queue = await channel.declare_queue(f"{settings.amqp_prefix}.ingest", passive=True)
+        return int(queue.declaration_result.message_count or 0)
+    finally:
+        await connection.close()
+
+
 async def test_clean_stop_finishes_the_document_in_flight(
     repo: SqlDocumentRepository, settings: Settings
 ) -> None:
@@ -246,7 +256,11 @@ async def test_cut_off_document_gets_its_attempt_back(
     back = await repo.get(doc.id)
     assert back is not None
     assert (back.status, back.attempts, back.error) == (DocumentStatus.QUEUED, 0, None)
-    # The message was requeued, not lost: a worker that can process takes it from there.
+    # The message is back in the main queue before any worker starts (a second worker's
+    # startup sweep would republish a queued row and hide a lost message). This pins that it
+    # is not acked or lost; the broker also requeues unacked messages on channel close, so it
+    # does not by itself prove the explicit nack.
+    assert await _main_queue_depth(settings) >= 1
     async with running_worker(settings):
         ready = await until(repo, doc, lambda d: d.status == DocumentStatus.READY)
     assert ready.attempts == 1

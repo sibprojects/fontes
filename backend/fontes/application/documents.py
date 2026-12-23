@@ -113,10 +113,18 @@ class DocumentService:
             # Bounded: a broker that accepts but never confirms must not hang the request.
             async with asyncio.timeout(self._publish_timeout):
                 await self._publisher.publish_ingest(id)
-            published_at = self._clock()
-            await self._repo.set_published(id, published_at)
         except Exception as exc:
             log.warning("Could not publish document %s for ingestion: %r", id, exc)
+            return None
+        published_at = self._clock()
+        try:
+            await self._repo.set_published(id, published_at)
+        except Exception as exc:
+            log.warning(
+                "Published document %s but could not record it; the relay may send it again: %r",
+                id,
+                exc,
+            )
             return None
         return published_at
 

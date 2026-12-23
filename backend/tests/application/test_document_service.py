@@ -387,3 +387,38 @@ async def test_delete_survives_a_failing_file_removal(
         await svc.delete(r.document.id)
     assert await repo.get(r.document.id) is None
     assert any(rec.levelno == logging.WARNING for rec in caplog.records)
+
+
+class MarkFailsRepository(InMemoryDocumentRepository):
+    async def set_published(self, id: UUID, at: datetime | None) -> None:
+        raise ConnectionError("database down")
+
+
+async def test_failed_mark_is_not_logged_as_a_failed_publish(
+    storage: InMemoryFileStorage, caplog: pytest.LogCaptureFixture
+) -> None:
+    repo = MarkFailsRepository()
+    publisher = FakePublisher()
+    svc = DocumentService(
+        repo, storage, InMemoryChunkRepository(repo), publisher, max_upload_bytes=100
+    )
+    with caplog.at_level(logging.WARNING):
+        r = await svc.upload("a.pdf", b"x")
+    assert publisher.published == [r.document.id]
+    assert r.document.published_at is None
+    messages = [rec.getMessage() for rec in caplog.records]
+    assert not any("Could not publish" in m for m in messages)
+    assert any("record" in m for m in messages)
+
+
+async def test_failed_publish_is_logged_as_a_failed_publish(
+    repo: InMemoryDocumentRepository,
+    storage: InMemoryFileStorage,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    svc = DocumentService(
+        repo, storage, InMemoryChunkRepository(repo), FakePublisher(fail=True), max_upload_bytes=100
+    )
+    with caplog.at_level(logging.WARNING):
+        await svc.upload("a.pdf", b"x")
+    assert any("Could not publish" in rec.getMessage() for rec in caplog.records)

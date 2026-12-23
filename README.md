@@ -90,7 +90,7 @@ At phone width the history sits above the answer; picking an entry shows the sto
 | `GET` | `/questions` | The 50 latest questions, newest first: `[{"id", "question", "label", "follow_up_of", "created_at"}]` |
 | `GET` | `/questions/{id}` | One question with its full answer, paragraphs, citations and `follow_up_of` |
 
-A new document is `201 Created`. Uploading the same content again, or adding the same URL, returns the existing document with `200 OK`. Errors come back as `{"detail": "..."}` with `400` (empty file), `413` (too large), `415` (unsupported type), `422` (invalid URL) or `404` (unknown id).
+A new document is `201 Created`. Uploading the same content again, or adding the same URL, returns the existing document with `200 OK`. Errors come back as `{"detail": "..."}` with `400` (empty file), `413` (too large), `415` (unsupported type), `422` (invalid URL), `404` (unknown id) or `409` (retrying a document that is not failed: "Only a failed document can be retried"). Request-validation errors (`422`) also come back as a single string `detail`, e.g. `url: Field required`.
 
 ```bash
 curl -F file=@notes.md localhost:8000/documents

@@ -113,7 +113,7 @@ class IngestConsumer:
             document_id = decode_document_id(message.body)
         except Exception as exc:
             # Anything, not just ValueError: a deeply nested body raises RecursionError, and
-            # an unacked message would stall the worker (prefetch 1).
+            # an unacked message would hold one of the worker's prefetch slots.
             log.warning("Poison message sent to %s: %r", self._topology.dlq, exc)
             await self._forward(message, self._topology.dlq, f"{type(exc).__name__}: {exc}")
             return

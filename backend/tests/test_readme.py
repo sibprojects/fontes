@@ -137,3 +137,10 @@ def test_readme_names_the_stop_grace() -> None:
 
 def test_readme_documents_the_retry_endpoint() -> None:
     assert "/documents/{id}/retry" in README.read_text(encoding="utf-8")
+
+
+def test_readme_errors_sentence_covers_409_and_string_422() -> None:
+    text = README.read_text(encoding="utf-8")
+    sentence = next(s for s in text.split("\n") if "Errors come back as" in s)
+    assert "`409`" in sentence
+    assert "url: Field required" in sentence
