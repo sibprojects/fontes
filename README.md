@@ -64,6 +64,16 @@ curl localhost:8000/health
 | Ollama | http://localhost:11434 (local embeddings and chat) |
 | Worker | no port: consumes the ingest queue (`docker compose logs -f worker`) |
 
+Every port listens on `127.0.0.1` only, so nothing is reachable from other machines. To open the UI to your network, publish it on all interfaces in a `docker-compose.override.yml` (compose loads it automatically):
+
+```yaml
+# docker-compose.override.yml
+services:
+  frontend:
+    ports: !override
+      - "28080:80"
+```
+
 Database migrations run automatically: the one-shot `migrate` service applies them before `api` and `worker` start.
 
 ## Screenshots
@@ -256,7 +266,7 @@ The vector dimension is fixed by the database migration (`vector(1024)` for `bge
 - **Private addresses.** A URL whose host resolves to a private, loopback or link-local address is refused, at every redirect. DNS rebinding (a host that resolves differently between the check and the fetch) is not defended against; acceptable for a local, single-user app.
 - **Long documents on CPU.** RabbitMQ's default consumer timeout is 30 minutes: a document that takes longer to embed is redelivered and counts another attempt.
 - **Answer speed on CPU.** Without a GPU, `qwen2.5:7b` writes a few tokens per second, and the first question also loads the model into memory. A full answer can take a minute or more. A smaller `CHAT_MODEL` is faster.
-- **Each question stands alone.** There is no conversation: a follow-up such as "and the second one?" does not see the previous question.
+- **Follow-ups are explicit.** A question sees earlier turns only when you ask it with **Follow up** (or `follow_up_of` in the API), and then only the last `ASK_FOLLOW_UP_TURNS` (2) turns. A plain new question does not see the previous one.
 
 ## Why not Celery
 

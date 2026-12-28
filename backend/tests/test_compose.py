@@ -39,7 +39,7 @@ def test_api_forwards_every_ask_setting() -> None:
 def test_frontend_proxies_api_without_buffering() -> None:
     frontend = _service("frontend")
     assert "build: ./frontend" in frontend
-    assert '"28080:80"' in frontend
+    assert '"127.0.0.1:28080:80"' in frontend
     conf = (COMPOSE.parent / "frontend" / "nginx.conf").read_text(encoding="utf-8")
     # The api's address is looked up per request through Docker's DNS, so a recreated api
     # container (new IP) is found again; the /api prefix is stripped, as the Vite proxy does.
@@ -123,3 +123,16 @@ def test_ask_min_score_default() -> None:
 
 def test_worker_has_a_stop_grace_period() -> None:
     assert re.search(r"^    stop_grace_period: 30s$", _service("worker"), re.M)
+
+
+def test_host_ports_bind_localhost_only() -> None:
+    text = COMPOSE.read_text(encoding="utf-8")
+    entries = re.findall(
+        r'^\s+- "([^"]+)"$',
+        "\n".join(m for m in re.findall(r"^    ports:\n((?:      - .*\n)+)", text, re.M)),
+        re.M,
+    )
+    assert entries
+    for entry in entries:
+        assert re.fullmatch(r"127\.0\.0\.1:\d+:\d+", entry), entry
+    assert {int(e.split(":")[1]) for e in entries} == {25432, 25672, 15672, 11434, 8000, 28080}

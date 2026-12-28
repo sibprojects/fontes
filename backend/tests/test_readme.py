@@ -144,3 +144,19 @@ def test_readme_errors_sentence_covers_409_and_string_422() -> None:
     sentence = next(s for s in text.split("\n") if "Errors come back as" in s)
     assert "`409`" in sentence
     assert "url: Field required" in sentence
+
+
+def test_readme_explains_reaching_the_ui_from_another_device() -> None:
+    text = README.read_text(encoding="utf-8")
+    assert "127.0.0.1" in text
+    assert "docker-compose.override.yml" in text
+    assert "ports: !override" in text
+    assert '"28080:80"' in text
+
+
+def test_readme_limitations_match_follow_ups() -> None:
+    text = README.read_text(encoding="utf-8")
+    assert "Each question stands alone" not in text
+    limits = text.split("### Known limits", 1)[1].split("\n## ", 1)[0]
+    assert "Follow up" in limits
+    assert "does not see the previous" in limits

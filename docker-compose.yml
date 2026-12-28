@@ -8,7 +8,7 @@ services:
     # Host ports sit above 15000: Windows reserves random ranges below that (its dynamic
     # port range) after a reboot, which made 5432 and 5672 unbindable.
     ports:
-      - "25432:5432"
+      - "127.0.0.1:25432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -25,8 +25,8 @@ services:
       RABBITMQ_DEFAULT_USER: fontes
       RABBITMQ_DEFAULT_PASS: fontes
     ports:
-      - "25672:5672"
-      - "15672:15672"
+      - "127.0.0.1:25672:5672"
+      - "127.0.0.1:15672:15672"
     volumes:
       - rabbitmq:/var/lib/rabbitmq
     healthcheck:
@@ -39,7 +39,7 @@ services:
   ollama:
     image: ollama/ollama
     ports:
-      - "11434:11434"
+      - "127.0.0.1:11434:11434"
     volumes:
       - ollama:/root/.ollama
     healthcheck:
@@ -120,7 +120,7 @@ services:
       DEMO_DAILY_QUESTIONS: ${DEMO_DAILY_QUESTIONS:-300}
       DEMO_RETENTION_DAYS: ${DEMO_RETENTION_DAYS:-7}
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     volumes:
       - uploads:/data/uploads
     # Not on ollama-pull: the API serves documents while the models download; asking before
@@ -167,7 +167,7 @@ services:
     build: ./frontend
     restart: unless-stopped
     ports:
-      - "28080:80"
+      - "127.0.0.1:28080:80"
     depends_on:
       api:
         condition: service_healthy
