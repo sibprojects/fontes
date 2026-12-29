@@ -31,7 +31,7 @@ async def test_app_starts_and_reports_hung_dependencies() -> None:
     checks = r.json()["checks"]
     assert set(checks) == {"database", "rabbitmq"}
     assert checks["database"] != "ok"
-    assert "connect timed out" in checks["rabbitmq"]
+    assert checks["rabbitmq"] == "RuntimeError"
 
 
 async def test_demo_app_prunes_on_start() -> None:
