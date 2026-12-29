@@ -15,7 +15,7 @@ jobs:
 
     services:
       postgres:
-        image: pgvector/pgvector:pg17
+        image: pgvector/pgvector:pg17@sha256:5b07d56d9dff59b4dcfa6bb385f1870c9c4a2f30389bab4444e8d361e0739061
         env:
           POSTGRES_USER: fontes
           POSTGRES_PASSWORD: fontes
@@ -28,7 +28,7 @@ jobs:
           --health-timeout 5s
           --health-retries 10
       rabbitmq:
-        image: rabbitmq:4-management
+        image: rabbitmq:4-management@sha256:bd8ae0ca680050c08d3497cbb1a95b486257d3c1266baf0f67cbbf42c3742f14
         env:
           RABBITMQ_DEFAULT_USER: fontes
           RABBITMQ_DEFAULT_PASS: fontes

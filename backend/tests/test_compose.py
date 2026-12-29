@@ -136,3 +136,32 @@ def test_host_ports_bind_localhost_only() -> None:
     for entry in entries:
         assert re.fullmatch(r"127\.0\.0\.1:\d+:\d+", entry), entry
     assert {int(e.split(":")[1]) for e in entries} == {25432, 25672, 15672, 11434, 8000, 28080}
+
+
+ROOT = Path(__file__).resolve().parents[2]
+PINNED = re.compile(r"^[\w./-]+:[\w.-]+@sha256:[0-9a-f]{64}$")
+
+
+def _image_refs() -> list[tuple[str, str]]:
+    refs: list[tuple[str, str]] = []
+    for name in ("docker-compose.yml", "docker-compose.demo.yml", ".github/workflows/ci.yml"):
+        text = (ROOT / name).read_text(encoding="utf-8")
+        for ref in re.findall(r"^\s+image:\s*(\S+)\s*$", text, re.M):
+            if ref != "fontes-backend":
+                refs.append((name, ref))
+    for name in ("backend/Dockerfile", "frontend/Dockerfile"):
+        text = (ROOT / name).read_text(encoding="utf-8")
+        for ref in re.findall(r"^FROM\s+(\S+)", text, re.M):
+            if ref != "build":
+                refs.append((name, ref))
+        for ref in re.findall(r"^COPY\s+(?:--\S+\s+)*--from=(\S+)", text, re.M):
+            if ref != "build":
+                refs.append((name, ref))
+    return refs
+
+
+def test_images_are_pinned_by_digest() -> None:
+    refs = _image_refs()
+    assert len(refs) == 13
+    unpinned = [(f, r) for f, r in refs if not PINNED.fullmatch(r)]
+    assert unpinned == []

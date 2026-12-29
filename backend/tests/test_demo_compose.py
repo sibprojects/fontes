@@ -40,7 +40,7 @@ def test_only_caddy_publishes_ports() -> None:
         assert services[name]["ports"] == [], name
     assert "!reset []" in OVERLAY.read_text(encoding="utf-8")
     caddy = services["caddy"]
-    assert caddy["image"] == "caddy:2.10"
+    assert caddy["image"].startswith("caddy:2.10@sha256:")
     assert caddy["ports"] == ["${DEMO_HTTP_PORT:-80}:80", "${DEMO_HTTPS_PORT:-443}:443"]
     assert "./deploy/Caddyfile:/etc/caddy/Caddyfile:ro" in caddy["volumes"]
     assert caddy["restart"] == "unless-stopped"

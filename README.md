@@ -363,6 +363,8 @@ npm run build    # type check and production build
 
 The README screenshots come from `npm run screenshots`. It drives the running Compose stack (or the URL given as its argument) with Playwright, uploads the samples from `docs/samples/` if they are missing, and writes `docs/screenshots/*.png`. It refuses to run if the stack holds any other document or any question, so your own files never end up in the screenshots. Install the browser once with `npx playwright install chromium`.
 
+Base images are pinned as `name:tag@sha256:...` (the multi-arch index digest) in both Dockerfiles, the Compose files and the CI services. To bump one, run `docker buildx imagetools inspect name:tag` and copy the top-level `Digest:` into every place that image appears (`backend/tests/test_compose.py` checks that all are pinned).
+
 If you bring your own Postgres instead of the Compose one, it needs pgvector 0.8 or later: the search sets `hnsw.iterative_scan`. The Compose image `pgvector/pgvector:pg17` has it.
 
 The integration tests need real Postgres and RabbitMQ. Start them first, then run the tests:

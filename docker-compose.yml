@@ -1,6 +1,6 @@
 services:
   postgres:
-    image: pgvector/pgvector:pg17
+    image: pgvector/pgvector:pg17@sha256:5b07d56d9dff59b4dcfa6bb385f1870c9c4a2f30389bab4444e8d361e0739061
     environment:
       POSTGRES_USER: fontes
       POSTGRES_PASSWORD: fontes
@@ -18,7 +18,7 @@ services:
       retries: 10
 
   rabbitmq:
-    image: rabbitmq:4-management
+    image: rabbitmq:4-management@sha256:bd8ae0ca680050c08d3497cbb1a95b486257d3c1266baf0f67cbbf42c3742f14
     # A fixed node name plus a volume keep durable queues and messages across `down`/`up`.
     hostname: rabbitmq
     environment:
@@ -37,7 +37,7 @@ services:
 
   # Local embeddings and chat. Models live in the `ollama` volume, so they are downloaded once.
   ollama:
-    image: ollama/ollama
+    image: ollama/ollama:0.40.26@sha256:668c3d617fb5909328accbb74eb435e2fde5573a6b8227636c6d90fa0abf52b5
     ports:
       - "127.0.0.1:11434:11434"
     volumes:
@@ -51,7 +51,7 @@ services:
   # One-shot: downloads the embedding model (bge-m3, about 1.2 GB) on the first start; later
   # starts find it in the volume and finish at once. The worker waits for it.
   ollama-pull:
-    image: ollama/ollama
+    image: ollama/ollama:0.40.26@sha256:668c3d617fb5909328accbb74eb435e2fde5573a6b8227636c6d90fa0abf52b5
     entrypoint: ["sh", "-c"]
     command: ["ollama pull bge-m3"]
     environment:
@@ -65,7 +65,7 @@ services:
   # gives an error that names the pull command. With LLM_PROVIDER=claude the chat model is
   # never used, so it is not downloaded.
   ollama-pull-chat:
-    image: ollama/ollama
+    image: ollama/ollama:0.40.26@sha256:668c3d617fb5909328accbb74eb435e2fde5573a6b8227636c6d90fa0abf52b5
     entrypoint: ["sh", "-c"]
     command: ['[ "$${LLM_PROVIDER}" = claude ] || ollama pull $${CHAT_MODEL}']
     environment:
