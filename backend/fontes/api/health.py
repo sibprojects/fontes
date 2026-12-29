@@ -1,4 +1,5 @@
 import asyncio
+import logging
 from collections.abc import Sequence
 
 from fastapi import APIRouter, Request
@@ -7,6 +8,7 @@ from fastapi.responses import JSONResponse
 from fontes.application.ports.health import HealthCheck
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 
 
 async def _run(check: HealthCheck, limit: float) -> str:
@@ -16,7 +18,8 @@ async def _run(check: HealthCheck, limit: float) -> str:
     except TimeoutError:
         return "timeout"
     except Exception as exc:
-        return str(exc) or type(exc).__name__
+        logger.warning("Health check %s failed: %s", check.name, exc)
+        return type(exc).__name__
     return "ok"
 
 

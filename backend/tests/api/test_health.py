@@ -1,5 +1,8 @@
 import asyncio
+import logging
 import time
+
+import pytest
 
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
@@ -69,17 +72,34 @@ async def test_health_ok() -> None:
     assert r.json() == {"status": "ok", "checks": {"database": "ok", "rabbitmq": "ok"}}
 
 
-async def test_health_reports_failing_check() -> None:
+async def test_health_reports_error_type_only(caplog: pytest.LogCaptureFixture) -> None:
     app = health_app(
-        [OkCheck("database"), FailCheck("rabbitmq", "connection refused")], health_timeout=1.0
+        [
+            OkCheck("database"),
+            FailCheck("rabbitmq", "connect to 10.0.0.5:5432 password=s3cret failed"),
+        ],
+        health_timeout=1.0,
     )
-    async with client(app) as c:
-        r = await c.get("/health")
+    with caplog.at_level(logging.WARNING):
+        async with client(app) as c:
+            r = await c.get("/health")
     assert r.status_code == 503
     assert r.json() == {
         "status": "fail",
-        "checks": {"database": "ok", "rabbitmq": "connection refused"},
+        "checks": {"database": "ok", "rabbitmq": "RuntimeError"},
     }
+    assert "10.0.0.5" not in r.text
+    assert "s3cret" not in r.text
+    assert any(
+        rec.levelno == logging.WARNING and "rabbitmq" in rec.getMessage() for rec in caplog.records
+    )
+
+
+async def test_health_timeout_and_ok_unchanged() -> None:
+    app = health_app([SlowCheck("database"), OkCheck("rabbitmq")], health_timeout=0.1)
+    async with client(app) as c:
+        r = await c.get("/health")
+    assert r.json()["checks"] == {"database": "timeout", "rabbitmq": "ok"}
 
 
 async def test_health_times_out_slow_check() -> None:
