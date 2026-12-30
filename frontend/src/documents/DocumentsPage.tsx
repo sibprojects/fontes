@@ -161,7 +161,7 @@ export function DocumentsPage({ readOnly = false }: { readOnly?: boolean }) {
           <tbody>
             {docs.map((doc) => (
               <tr key={doc.id}>
-                <td>
+                <td id={`doc-title-${doc.id}`}>
                   {doc.url ? (
                     <a href={doc.url} target="_blank" rel="noreferrer">
                       {doc.title}
@@ -175,7 +175,12 @@ export function DocumentsPage({ readOnly = false }: { readOnly?: boolean }) {
                   <span className={`status status-${doc.status}`}>{statusText(doc)}</span>
                   {doc.status === 'failed' && doc.error && <div className="doc-error">{doc.error}</div>}
                   {!readOnly && doc.status === 'failed' && (
-                    <button type="button" disabled={busy} onClick={() => void onRetry(doc)}>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      aria-describedby={`doc-title-${doc.id}`}
+                      onClick={() => void onRetry(doc)}
+                    >
                       Retry
                     </button>
                   )}
@@ -183,7 +188,12 @@ export function DocumentsPage({ readOnly = false }: { readOnly?: boolean }) {
                 <td>{new Date(doc.created_at).toLocaleString()}</td>
                 <td>
                   {!readOnly && (
-                    <button type="button" disabled={busy} onClick={() => void onDelete(doc)}>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      aria-describedby={`doc-title-${doc.id}`}
+                      onClick={() => void onDelete(doc)}
+                    >
                       Delete
                     </button>
                   )}

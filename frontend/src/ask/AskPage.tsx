@@ -55,6 +55,8 @@ export function AskPage({ historyId = null, historyLoad = 0, onAsk, onAnswered, 
     getQuestion(historyId).then(
       (answer) => {
         if (!current) return
+        // A chip from the previous answer would attach to the wrong question.
+        setFollowUp(null)
         setView({
           kind: 'answered',
           question: answer.question,
@@ -78,7 +80,11 @@ export function AskPage({ historyId = null, historyLoad = 0, onAsk, onAnswered, 
           () => {},
         )
       },
-      (e: unknown) => current && setView({ kind: 'failed', question: '', detail: errorText(e) }),
+      (e: unknown) => {
+        if (!current) return
+        setFollowUp(null)
+        setView({ kind: 'failed', question: '', detail: errorText(e) })
+      },
     )
     return () => {
       current = false
@@ -218,16 +224,17 @@ export function AskPage({ historyId = null, historyLoad = 0, onAsk, onAnswered, 
             }}
           />
         )}
-
-        {view.kind === 'failed' && (
-          <article className="answer">
-            {view.question && <h2 className="question">{view.question}</h2>}
-            <p role="alert" className="error">
-              {view.detail}
-            </p>
-          </article>
-        )}
       </div>
+
+      {/* Outside the live region: role="alert" announces it already, and inside it would be read twice. */}
+      {view.kind === 'failed' && (
+        <article className="answer">
+          {view.question && <h2 className="question">{view.question}</h2>}
+          <p role="alert" className="error">
+            {view.detail}
+          </p>
+        </article>
+      )}
     </section>
   )
 }

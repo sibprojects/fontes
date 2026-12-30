@@ -232,6 +232,19 @@ describe('DocumentsPage', () => {
     expect(screen.getAllByRole('button', { name: 'Retry' })).toHaveLength(1)
   })
 
+  it('retry and delete buttons name their document for screen readers', async () => {
+    list.mockResolvedValue([
+      doc({ id: 'a', title: 'a.md', status: 'failed', error: 'boom' }),
+      doc({ id: 'b', title: 'b.md' }),
+    ])
+    setup()
+    await screen.findByText('a.md')
+    expect(screen.getAllByRole('button', { name: 'Retry' })[0]).toHaveAccessibleDescription('a.md')
+    const deletes = screen.getAllByRole('button', { name: 'Delete' })
+    expect(deletes[0]).toHaveAccessibleDescription('a.md')
+    expect(deletes[1]).toHaveAccessibleDescription('b.md')
+  })
+
   it('retries a failed document, busy meanwhile, then reloads', async () => {
     list
       .mockResolvedValueOnce([doc({ status: 'failed', error: 'boom' })])

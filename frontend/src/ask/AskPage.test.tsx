@@ -201,6 +201,17 @@ describe('AskPage', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Question not found')
   })
 
+  it('announces a failure once', async () => {
+    vi.mocked(ask).mockImplementation(events({ type: 'error', detail: 'The model is down' }))
+    const { container } = render(<AskPage />)
+    await askQuestion()
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('The model is down')
+    expect(screen.getAllByRole('alert')).toHaveLength(1)
+    // Inside the polite live region it would be read out twice.
+    expect(container.querySelector('[aria-live] [role="alert"]')).toBeNull()
+  })
+
   it('asking calls onAsk so the history selection is cleared', async () => {
     vi.mocked(ask).mockImplementation(events({ type: 'verdict', verdict }))
     const onAsk = vi.fn()
@@ -233,6 +244,18 @@ describe('AskPage', () => {
       // Answered: the chip is gone, and the new answer can be followed up in turn.
       expect(screen.queryByText(/Following up on:/)).not.toBeInTheDocument()
       expect(screen.getByRole('button', { name: 'Follow up' })).toBeInTheDocument()
+    })
+
+    it('clears the follow-up chip when a history entry is opened', async () => {
+      vi.mocked(ask).mockImplementation(events({ type: 'verdict', verdict }))
+      vi.mocked(getQuestion).mockResolvedValue(stored)
+      const { rerender } = render(<AskPage />)
+      const user = await askQuestion('Oolong?')
+      await user.click(await screen.findByRole('button', { name: 'Follow up' }))
+      expect(screen.getByText('Following up on: Oolong?')).toBeInTheDocument()
+      rerender(<AskPage historyId="q9" historyLoad={1} />)
+      await screen.findByText('What did I ask before?')
+      expect(screen.queryByText(/Following up on:/)).not.toBeInTheDocument()
     })
 
     it('the chip can be cancelled', async () => {

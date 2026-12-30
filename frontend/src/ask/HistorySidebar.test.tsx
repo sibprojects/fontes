@@ -1,6 +1,6 @@
 import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError, listQuestions } from '../api/client'
 import type { QuestionSummaryOut } from '../api/types'
 import { HISTORY_RETRY_MS, HistorySidebar } from './HistorySidebar'
@@ -86,6 +86,51 @@ describe('HistorySidebar', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  describe('while the tab is hidden', () => {
+    function setVisibility(state: 'hidden' | 'visible') {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state })
+    }
+
+    afterEach(() => {
+      delete (document as unknown as Record<string, unknown>).visibilityState
+    })
+
+    it('does not retry while the tab is hidden', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true })
+      try {
+        setVisibility('hidden')
+        list.mockRejectedValue(new ApiError(502, 'HTTP 502'))
+        render(<HistorySidebar refreshKey={0} selectedId={null} onSelect={() => {}} />)
+        expect(await screen.findByRole('alert')).toHaveTextContent('HTTP 502')
+        await act(() => vi.advanceTimersByTimeAsync(HISTORY_RETRY_MS * 3))
+        expect(list).toHaveBeenCalledTimes(1)
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('resumes history retries when the tab becomes visible', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true })
+      try {
+        setVisibility('hidden')
+        list.mockRejectedValueOnce(new ApiError(502, 'HTTP 502')).mockResolvedValue([questions[0]])
+        render(<HistorySidebar refreshKey={0} selectedId={null} onSelect={() => {}} />)
+        expect(await screen.findByRole('alert')).toHaveTextContent('HTTP 502')
+        await act(() => vi.advanceTimersByTimeAsync(HISTORY_RETRY_MS))
+        expect(list).toHaveBeenCalledTimes(1)
+
+        setVisibility('visible')
+        await act(async () => {
+          document.dispatchEvent(new Event('visibilitychange'))
+        })
+        expect(await screen.findByText('Newest question?')).toBeInTheDocument()
+        expect(list).toHaveBeenCalledTimes(2)
+      } finally {
+        vi.useRealTimers()
+      }
+    })
   })
 
   it('shows a failed fetch', async () => {

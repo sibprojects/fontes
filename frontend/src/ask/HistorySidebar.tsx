@@ -25,6 +25,16 @@ export function HistorySidebar({ refreshKey, selectedId, onSelect, load = listQu
   useEffect(() => {
     let current = true
     let timer: ReturnType<typeof setTimeout> | undefined
+    const retryNow = () => setRetry((n) => n + 1)
+    // A hidden tab does not poll; it retries once, at once, when it becomes visible again.
+    const retryWhenVisible = () => {
+      document.addEventListener('visibilitychange', onVisible)
+    }
+    function onVisible() {
+      if (document.visibilityState === 'hidden') return
+      document.removeEventListener('visibilitychange', onVisible)
+      retryNow()
+    }
     load().then(
       (fetched) => {
         if (!current) return
@@ -34,12 +44,20 @@ export function HistorySidebar({ refreshKey, selectedId, onSelect, load = listQu
       (e: unknown) => {
         if (!current) return
         setError(errorText(e))
-        timer = setTimeout(() => setRetry((n) => n + 1), HISTORY_RETRY_MS)
+        if (document.visibilityState === 'hidden') {
+          retryWhenVisible()
+          return
+        }
+        timer = setTimeout(() => {
+          if (document.visibilityState === 'hidden') retryWhenVisible()
+          else retryNow()
+        }, HISTORY_RETRY_MS)
       },
     )
     return () => {
       current = false
       clearTimeout(timer)
+      document.removeEventListener('visibilitychange', onVisible)
     }
   }, [refreshKey, retry, load])
 
