@@ -5,6 +5,7 @@ from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+import aio_pika
 import pytest
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import text
@@ -236,6 +237,25 @@ async def _main_queue_depth(settings: Settings) -> int:
         await connection.close()
 
 
+async def _consumers_on_main_queue(settings: Settings, count: int) -> None:
+    """Wait until the main queue has `count` consumers (it may not exist yet at first)."""
+    connection = AmqpConnection(settings.rabbitmq_url, connect_timeout=3.0)
+    deadline = time.monotonic() + WAIT_SECONDS
+    try:
+        while True:
+            channel = await (await connection.get()).channel()
+            try:
+                queue = await channel.declare_queue(f"{settings.amqp_prefix}.ingest", passive=True)
+                if queue.declaration_result.consumer_count == count:
+                    return
+            except aio_pika.exceptions.ChannelClosed:
+                pass  # the worker has not declared it yet
+            assert time.monotonic() < deadline, f"main queue never reached {count} consumer(s)"
+            await asyncio.sleep(0.05)
+    finally:
+        await connection.close()
+
+
 async def test_clean_stop_finishes_the_document_in_flight(
     repo: SqlDocumentRepository, settings: Settings
 ) -> None:
@@ -270,7 +290,7 @@ async def test_stop_with_nothing_in_flight_returns_at_once(settings: Settings) -
     settings = settings.model_copy(update={"worker_stop_grace_seconds": 25.0})
     stop = asyncio.Event()
     task = asyncio.create_task(build_worker(settings, embedder=FakeEmbedder()).run(stop))
-    await asyncio.sleep(1.0)  # let it connect and start consuming
+    await _consumers_on_main_queue(settings, 1)
     began = time.monotonic()
     stop.set()
     await asyncio.wait_for(task, timeout=WAIT_SECONDS)

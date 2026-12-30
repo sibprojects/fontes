@@ -67,7 +67,6 @@ def create_app(
     checks: Sequence[HealthCheck],
     health_timeout: float,
     documents: DocumentService,
-    max_upload_bytes: int,
     max_attempts: int,
     ask: AskService,
     question_max_chars: int,
@@ -81,7 +80,6 @@ def create_app(
     app.state.health_checks = list(checks)
     app.state.health_timeout = health_timeout
     app.state.documents = documents
-    app.state.max_upload_bytes = max_upload_bytes
     app.state.max_attempts = max_attempts
     app.state.ask = ask
     app.state.question_max_chars = question_max_chars
@@ -95,7 +93,7 @@ def create_app(
     app.add_middleware(
         BodySizeLimit,
         path="/documents",
-        max_bytes=max_upload_bytes + MULTIPART_OVERHEAD_BYTES,
+        max_bytes=documents.max_upload_bytes + MULTIPART_OVERHEAD_BYTES,
     )
     app.add_middleware(BodySizeLimit, path="/ask", max_bytes=ask_body_max_bytes(question_max_chars))
     app.include_router(health.router)

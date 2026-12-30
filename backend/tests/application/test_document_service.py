@@ -358,6 +358,34 @@ async def test_retry_of_a_queued_document_is_refused_and_publishes_nothing(
     assert await repo.get(doc.id) == before
 
 
+class LosesRetryRaceRepository(InMemoryDocumentRepository):
+    async def reset_for_retry(self, id: UUID) -> Document | None:
+        return None  # another retry got there between our read and our reset
+
+
+async def test_retry_that_loses_the_race_is_refused(
+    storage: InMemoryFileStorage, publisher: FakePublisher
+) -> None:
+    repo = LosesRetryRaceRepository()
+    svc = DocumentService(
+        repo, storage, InMemoryChunkRepository(repo), publisher, max_upload_bytes=100
+    )
+    doc = await _failed(repo)
+    with pytest.raises(DocumentNotRetryableError):
+        await svc.retry(doc.id)
+    assert publisher.published == []
+
+
+async def test_second_retry_in_a_row_is_refused(
+    svc: DocumentService, repo: InMemoryDocumentRepository, publisher: FakePublisher
+) -> None:
+    doc = await _failed(repo)
+    await svc.retry(doc.id)
+    with pytest.raises(DocumentNotRetryableError):
+        await svc.retry(doc.id)
+    assert publisher.published == [doc.id]
+
+
 async def test_retry_of_a_missing_document(svc: DocumentService) -> None:
     with pytest.raises(DocumentNotFoundError):
         await svc.retry(uuid4())

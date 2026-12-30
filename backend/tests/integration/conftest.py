@@ -21,7 +21,7 @@ BACKEND = Path(__file__).resolve().parents[2]
 @pytest.fixture(scope="session")
 def test_database() -> str:
     """Own database on the dev server, so the tests never truncate the developer's data."""
-    url = database.test_database_url(Settings().database_url)
+    url = database.derive_test_url(Settings().database_url)
     database.create_if_missing(url)
     return url
 

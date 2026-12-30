@@ -47,7 +47,6 @@ async def c(
         [],
         health_timeout=1.0,
         documents=service,
-        max_upload_bytes=LIMIT,
         max_attempts=3,
         ask=fake_ask_service(repo),
         question_max_chars=2000,
@@ -101,6 +100,36 @@ async def test_upload_too_large_returns_413(c: AsyncClient, storage: InMemoryFil
     assert r.status_code == 413
     assert isinstance(r.json()["detail"], str)
     assert len(storage.files) == 1
+
+
+async def test_upload_keeps_unicode_and_upper_case_filename(c: AsyncClient) -> None:
+    r = await c.post(
+        "/documents", files={"file": ("Отчёт Q3.MD", b"# Report\n\nText.", "text/markdown")}
+    )
+    assert r.status_code == 201
+    assert (r.json()["title"], r.json()["source_type"]) == ("Отчёт Q3.MD", "markdown")
+
+
+async def test_app_takes_the_upload_limit_from_the_service() -> None:
+    repo = InMemoryDocumentRepository()
+    service = DocumentService(
+        repo,
+        InMemoryFileStorage(),
+        InMemoryChunkRepository(repo),
+        FakePublisher(),
+        max_upload_bytes=10,
+    )
+    app = create_app(
+        [],
+        health_timeout=1.0,
+        documents=service,
+        max_attempts=3,
+        ask=fake_ask_service(repo),
+        question_max_chars=2000,
+    )
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        r = await client.post("/documents", files=pdf(b"x" * 20))
+    assert r.status_code == 413
 
 
 async def test_upload_unsupported_returns_415(c: AsyncClient) -> None:
@@ -273,7 +302,6 @@ async def test_delete_with_failing_file_removal_returns_204(
         [],
         health_timeout=1.0,
         documents=service,
-        max_upload_bytes=LIMIT,
         max_attempts=3,
         ask=fake_ask_service(repo),
         question_max_chars=2000,

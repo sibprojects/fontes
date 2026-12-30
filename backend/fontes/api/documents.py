@@ -32,7 +32,7 @@ def _added(result: AddResult, request: Request, response: Response) -> DocumentO
     responses={200: {"description": "Same content was already uploaded"}},
 )
 async def upload(file: UploadFile, request: Request, response: Response) -> DocumentOut:
-    limit: int = request.app.state.max_upload_bytes
+    limit: int = _service(request).max_upload_bytes
     # Never hold more than limit + 1 bytes in memory, whatever the client sent.
     data = await file.read(limit + 1)
     if len(data) > limit:

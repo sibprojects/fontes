@@ -1,5 +1,6 @@
 import asyncio
 import json
+import logging
 import time
 from collections.abc import AsyncIterator, Callable
 from typing import Any
@@ -215,7 +216,7 @@ async def test_handler_crash_is_retried_then_dead_lettered(
     assert message.headers["x-fontes-error"] == "RuntimeError: db down"
 
 
-async def test_unacked_message_is_redelivered_after_consumer_dies(
+async def test_unacked_message_is_redelivered_after_its_channel_closes(
     amqp: tuple[AmqpConnection, Topology],
 ) -> None:
     connection, topology = amqp
@@ -237,6 +238,40 @@ async def test_unacked_message_is_redelivered_after_consumer_dies(
         await second.stop(1.0)
         release.set()
     assert healthy.calls[0][0] == document_id
+
+
+async def test_nack_is_sent_when_give_back_raises(
+    amqp: tuple[AmqpConnection, Topology],
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    connection, topology = amqp
+    nacks: list[bool] = []
+    real_nack = aio_pika.IncomingMessage.nack
+
+    async def spy_nack(self: Any, multiple: bool = False, requeue: bool = True) -> None:
+        nacks.append(requeue)
+        await real_nack(self, multiple=multiple, requeue=requeue)
+
+    monkeypatch.setattr(aio_pika.IncomingMessage, "nack", spy_nack)
+
+    async def failing_give_back(document_id: UUID) -> None:
+        raise RuntimeError("db down")
+
+    stuck = ScriptedHandler(ACK, block=asyncio.Event())
+    consumer = IngestConsumer(
+        connection, topology, stuck, max_crashes=3, prefetch=1, give_back=failing_give_back
+    )
+    await consumer.start()
+    await AmqpPublisher(connection, topology).publish_ingest(uuid4())
+    await eventually(lambda: len(stuck.calls) == 1)
+    with caplog.at_level(logging.WARNING):
+        await consumer.stop(0.0)
+    assert nacks == [True]
+    assert any(
+        r.levelno == logging.ERROR and "Could not give back" in r.getMessage()
+        for r in caplog.records
+    )
 
 
 async def test_health_uses_shared_connection(monkeypatch: pytest.MonkeyPatch) -> None:

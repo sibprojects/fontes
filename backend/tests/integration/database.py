@@ -4,7 +4,7 @@ import asyncpg  # type: ignore[import-untyped]
 from sqlalchemy.engine import make_url
 
 
-def test_database_url(url: str) -> str:
+def derive_test_url(url: str) -> str:
     """The database integration tests use: the configured one with `_test` appended."""
     parsed = make_url(url)
     name = parsed.database or ""
@@ -13,10 +13,15 @@ def test_database_url(url: str) -> str:
     return parsed.render_as_string(hide_password=False)
 
 
+def create_database_sql(name: str) -> str:
+    return 'CREATE DATABASE "{}"'.format(name.replace('"', '""'))
+
+
 def create_if_missing(url: str) -> None:
     """Create the database named by `url` on its server, via the `postgres` database."""
     parsed = make_url(url)
-    assert parsed.database is not None
+    name = parsed.database
+    assert name is not None
 
     async def create() -> None:
         conn = await asyncpg.connect(
@@ -31,7 +36,7 @@ def create_if_missing(url: str) -> None:
                 "SELECT 1 FROM pg_database WHERE datname = $1", parsed.database
             )
             if not exists:
-                await conn.execute(f'CREATE DATABASE "{parsed.database}"')
+                await conn.execute(create_database_sql(name))
         finally:
             await conn.close()
 

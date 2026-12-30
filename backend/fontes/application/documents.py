@@ -65,6 +65,10 @@ class DocumentService:
         self._clock = clock
         self._publish_timeout = publish_timeout
 
+    @property
+    def max_upload_bytes(self) -> int:
+        return self._max_upload_bytes
+
     async def upload(self, filename: str, data: bytes) -> AddResult:
         if not data:
             raise EmptyFileError("The file is empty")

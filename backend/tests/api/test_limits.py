@@ -44,7 +44,6 @@ async def _client(
         [],
         health_timeout=1.0,
         documents=documents,
-        max_upload_bytes=100,
         max_attempts=3,
         ask=env.ask,
         question_max_chars=2000,
