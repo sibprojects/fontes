@@ -1,3 +1,4 @@
+import io
 import json
 from pathlib import Path
 from typing import Any
@@ -9,6 +10,7 @@ import pytest
 import fontes.eval.__main__ as cli
 from fontes.eval.cases import DEFAULT_SAMPLES, Case
 from fontes.eval.runner import EvalClient, StackError, run
+from fontes.eval.scoring import Outcome
 
 KETTLE = "lumen-kettle.md"
 GARDEN = "sad-pravila.md"
@@ -57,6 +59,9 @@ class FakeApi:
         self.questions_down = False
         # The `follow_up_of` of each /ask body, in order.
         self.follow_ups: list[str | None] = []
+        # Titles whose stored content differs from the sample: re-uploading makes a new document.
+        self.edited: set[str] = set()
+        self.deleted: list[str] = []
 
     def answer(self, question: str, body: str, provider: str = "ollama") -> None:
         self.answers[question] = httpx.Response(200, text=body)
@@ -81,10 +86,18 @@ class FakeApi:
         if request.method == "POST" and path == "/documents":
             title = request.content.split(b'filename="', 1)[1].split(b'"', 1)[0].decode()
             self.uploads.append(title)
+            known = [d for d in self.docs if d["title"] == title]
+            if known and title not in self.edited:
+                return httpx.Response(200, json={"id": known[0]["id"]})
             self.docs.append(
                 {"id": str(uuid4()), "title": title, "status": "processing", "error": None}
             )
             return httpx.Response(201, json={"id": self.docs[-1]["id"]})
+        if request.method == "DELETE" and path.startswith("/documents/"):
+            doc_id = path.rsplit("/", 1)[1]
+            self.deleted.append(doc_id)
+            self.docs = [d for d in self.docs if d["id"] != doc_id]
+            return httpx.Response(204)
         if request.method == "POST" and path == "/ask":
             body = json.loads(request.content)
             question = body["question"]
@@ -112,7 +125,7 @@ async def test_prepare_uploads_missing_samples_and_waits() -> None:
     api = FakeApi((KETTLE, "ready"))
     async with api.client() as client:
         await client.prepare(DEFAULT_SAMPLES)
-    assert api.uploads == [GARDEN]
+    assert api.uploads == [KETTLE, GARDEN]
     assert all(d["status"] == "ready" for d in api.docs)
 
 
@@ -341,3 +354,86 @@ async def test_a_follow_up_to_a_failed_case_is_an_error() -> None:
     assert api.follow_ups == [None]
     assert results[1].outcome.error == "the case it follows has no answer"
     assert results[1].passed is False
+
+
+class InterruptingClient:
+    """An EvalClient stand-in that is interrupted (Ctrl+C) on its `at`-th question."""
+
+    def __init__(self, at: int) -> None:
+        self.at = at
+        self.asked = 0
+
+    async def __aenter__(self) -> "InterruptingClient":
+        return self
+
+    async def __aexit__(self, *exc: object) -> None:
+        return None
+
+    async def prepare(self, samples_dir: Path) -> None:
+        return None
+
+    async def ask(self, question: str, follow_up_of: str | None = None) -> Any:
+        self.asked += 1
+        if self.asked == self.at:
+            raise KeyboardInterrupt
+        return Outcome("Nothing.", "not_found", (), None, 0.1, f"q{self.asked}"), "ollama", "m"
+
+
+@pytest.mark.parametrize("at", [1, 2])
+def test_interrupt_writes_partial_report(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, at: int
+) -> None:
+    monkeypatch.setattr(cli, "EvalClient", lambda base_url, **_: InterruptingClient(at))
+    out = tmp_path / "r.json"
+    assert cli.main(["--out", str(out)]) == 130
+    report = json.loads(out.read_text(encoding="utf-8"))
+    assert report["interrupted"] is True
+    assert len(report["results"]) == at - 1
+    assert report["summary"]["cases"] == at - 1
+
+
+def test_main_prints_on_a_cp1251_console(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    api = FakeApi((KETTLE, "ready"), (GARDEN, "ready"))
+    api.answer(
+        "What temperature should I use for oolong tea?",
+        verdict("q1", "supported", ["Use 90 °C → [1]."], [KETTLE]),
+    )
+    monkeypatch.setattr(cli, "EvalClient", lambda base_url, **_: api.client())
+    raw = io.BytesIO()
+    console = io.TextIOWrapper(raw, encoding="cp1251")
+    monkeypatch.setattr("sys.stdout", console)
+    assert cli.main(["--out", str(tmp_path / "r.json")]) == 0
+    console.flush()
+    assert raw.getvalue()
+
+
+async def test_sample_stuck_in_queued_names_the_worker() -> None:
+    api = FakeApi((KETTLE, "ready"), (GARDEN, "queued"))
+    for doc in api.docs:
+        doc["attempts"] = 0
+    api.processing_polls = 10**6
+    async with api.client(queued_limit=0.05) as client:
+        with pytest.raises(StackError) as caught:
+            await client.prepare(DEFAULT_SAMPLES)
+    assert "queued" in str(caught.value) and "worker" in str(caught.value)
+    assert GARDEN in str(caught.value)
+
+
+async def test_a_processing_sample_is_not_cut_short_by_the_queued_limit() -> None:
+    api = FakeApi((KETTLE, "ready"), (GARDEN, "processing"))
+    api.processing_polls = 5
+    async with api.client(queued_limit=0.0) as client:
+        await client.prepare(DEFAULT_SAMPLES)
+    assert all(d["status"] == "ready" for d in api.docs)
+
+
+async def test_same_title_with_other_content_is_reported() -> None:
+    api = FakeApi((KETTLE, "ready"), (GARDEN, "ready"))
+    api.edited.add(KETTLE)
+    async with api.client() as client:
+        with pytest.raises(StackError) as caught:
+            await client.prepare(DEFAULT_SAMPLES)
+    message = str(caught.value)
+    assert KETTLE in message and "differs" in message and "delete" in message
+    assert len(api.deleted) == 1
+    assert len([d for d in api.docs if d["title"] == KETTLE]) == 1

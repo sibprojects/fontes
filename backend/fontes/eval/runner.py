@@ -1,6 +1,7 @@
 """Asks the eval set through a running stack's HTTP API, the way a user's browser does."""
 
 import asyncio
+import contextlib
 import json
 import time
 from pathlib import Path
@@ -12,6 +13,8 @@ import httpx
 from fontes.eval.cases import Case
 from fontes.eval.scoring import CaseResult, Outcome, score
 
+# How long a sample may sit in `queued` with no attempt before the worker is blamed.
+QUEUED_LIMIT_SECONDS = 60.0
 NO_VERDICT = "the stream ended without a verdict"
 NO_EARLIER_ANSWER = "the case it follows has no answer"
 
@@ -23,6 +26,16 @@ class StackError(RuntimeError):
     """The stack cannot be evaluated as it is; the message says why and is shown as is."""
 
 
+class Interrupted(Exception):  # noqa: N818 - a signal, not a failure
+    """Ctrl+C (or a cancel) during `run`; carries what was finished by then."""
+
+    def __init__(self, results: list[CaseResult], provider: str | None, model: str | None) -> None:
+        super().__init__("interrupted")
+        self.results = results
+        self.provider = provider
+        self.model = model
+
+
 class EvalClient:
     def __init__(
         self,
@@ -32,7 +45,9 @@ class EvalClient:
         ready_timeout: float = 300.0,
         ask_timeout: float = 600.0,
         poll_seconds: float = 1.0,
+        queued_limit: float = QUEUED_LIMIT_SECONDS,
     ) -> None:
+        self._queued_limit = queued_limit
         self._base_url = base_url
         self._ready_timeout = ready_timeout
         self._ask_timeout = ask_timeout
@@ -65,8 +80,7 @@ class EvalClient:
                 )
             present = {d["title"] for d in docs}
             for name, data in samples.items():
-                if name not in present:
-                    await self._upload(name, data)
+                await self._upload(name, data, existed=name in present)
             await self._wait_ready(names)
         except httpx.TransportError as exc:
             raise StackError(f"cannot reach the API at {self._base_url}: {exc}") from exc
@@ -102,14 +116,29 @@ class EvalClient:
             raise StackError(f"{not_api}: GET /documents did not return a list of documents")
         return docs
 
-    async def _upload(self, name: str, data: bytes) -> None:
+    async def _upload(self, name: str, data: bytes, *, existed: bool) -> None:
+        """Upload a sample. The API answers 200 for content it already holds and 201 for new
+        content, so a 201 for a title that was already there means the stored copy differs."""
         files = {"file": (name, data, "text/markdown")}
         response = await self._http.post("/documents", files=files)
         if response.is_error:
             raise StackError(f"uploading {name} failed: {_detail(response)}")
+        if existed and response.status_code == 201:
+            await self._discard(response)
+            raise StackError(
+                f"{name} is already in the stack, but its stored copy differs from the sample "
+                "(it was edited or replaced). Delete the old one, or point --base-url at a "
+                "fresh stack. The copy just uploaded was deleted again"
+            )
+
+    async def _discard(self, response: httpx.Response) -> None:
+        """Best effort: remove the document an upload just created."""
+        with contextlib.suppress(httpx.HTTPError, ValueError, KeyError, TypeError):
+            await self._http.delete(f"/documents/{response.json()['id']}")
 
     async def _wait_ready(self, names: set[str]) -> None:
         deadline = time.monotonic() + self._ready_timeout
+        queued_since: dict[str, float] = {}
         while True:
             samples = [d for d in await self._documents() if d["title"] in names]
             for doc in samples:
@@ -117,6 +146,20 @@ class EvalClient:
                     raise StackError(
                         f"{doc['title']} failed: {doc['error']}; delete it and run again"
                     )
+            now = time.monotonic()
+            stuck: list[str] = []
+            for doc in samples:
+                if doc["status"] == "queued" and not doc.get("attempts"):
+                    if now - queued_since.setdefault(doc["title"], now) >= self._queued_limit:
+                        stuck.append(doc["title"])
+                else:
+                    queued_since.pop(doc["title"], None)
+            if stuck:
+                raise StackError(
+                    f"still queued after {self._queued_limit:.0f} s: {', '.join(sorted(stuck))}. "
+                    "No worker seems to be picking documents up; check that the worker is "
+                    "running and connected to the queue"
+                )
             waiting = sorted(d["title"] for d in samples if d["status"] != "ready")
             if not waiting:
                 return
@@ -166,7 +209,8 @@ async def run(
 ) -> tuple[list[CaseResult], str | None, str | None]:
     """Asks the cases one at a time, in file order. Provider and model: the first pair seen.
 
-    A case with `after` is asked as a follow-up to that case's stored answer."""
+    A case with `after` is asked as a follow-up to that case's stored answer.
+    Raises `Interrupted`, carrying the finished cases, on Ctrl+C."""
     results: list[CaseResult] = []
     provider: str | None = None
     model: str | None = None
@@ -176,7 +220,10 @@ async def run(
         if case.after and follow_up_of is None:
             outcome = Outcome("", None, (), NO_EARLIER_ANSWER, 0.0)
         else:
-            outcome, p, m = await client.ask(case.question, follow_up_of)
+            try:
+                outcome, p, m = await client.ask(case.question, follow_up_of)
+            except (KeyboardInterrupt, asyncio.CancelledError) as exc:
+                raise Interrupted(results, provider, model) from exc
             if provider is None and p is not None:
                 provider, model = p, m
         stored[case.id] = outcome.question_id
