@@ -1,7 +1,6 @@
 """Asks the eval set through a running stack's HTTP API, the way a user's browser does."""
 
 import asyncio
-import contextlib
 import json
 import time
 from pathlib import Path
@@ -124,17 +123,25 @@ class EvalClient:
         if response.is_error:
             raise StackError(f"uploading {name} failed: {_detail(response)}")
         if existed and response.status_code == 201:
-            await self._discard(response)
+            discarded = await self._discard(response)
+            tail = (
+                "The copy just uploaded was deleted again"
+                if discarded
+                else "Could not delete the copy just uploaded; delete it by hand too"
+            )
             raise StackError(
                 f"{name} is already in the stack, but its stored copy differs from the sample "
-                "(it was edited or replaced). Delete the old one, or point --base-url at a "
-                "fresh stack. The copy just uploaded was deleted again"
+                f"(it was edited or replaced). Delete the old one, or point --base-url at a "
+                f"fresh stack. {tail}"
             )
 
-    async def _discard(self, response: httpx.Response) -> None:
-        """Best effort: remove the document an upload just created."""
-        with contextlib.suppress(httpx.HTTPError, ValueError, KeyError, TypeError):
-            await self._http.delete(f"/documents/{response.json()['id']}")
+    async def _discard(self, response: httpx.Response) -> bool:
+        """Best effort: remove the document an upload just created; whether that worked."""
+        try:
+            deleted = await self._http.delete(f"/documents/{response.json()['id']}")
+        except (httpx.HTTPError, ValueError, KeyError, TypeError):
+            return False
+        return deleted.is_success
 
     async def _wait_ready(self, names: set[str]) -> None:
         deadline = time.monotonic() + self._ready_timeout

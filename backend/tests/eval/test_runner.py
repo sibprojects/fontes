@@ -62,6 +62,8 @@ class FakeApi:
         # Titles whose stored content differs from the sample: re-uploading makes a new document.
         self.edited: set[str] = set()
         self.deleted: list[str] = []
+        # When set, DELETE /documents/{id} fails: a response, or an exception to raise.
+        self.delete_fails: httpx.Response | Exception | None = None
 
     def answer(self, question: str, body: str, provider: str = "ollama") -> None:
         self.answers[question] = httpx.Response(200, text=body)
@@ -94,6 +96,10 @@ class FakeApi:
             )
             return httpx.Response(201, json={"id": self.docs[-1]["id"]})
         if request.method == "DELETE" and path.startswith("/documents/"):
+            if isinstance(self.delete_fails, Exception):
+                raise self.delete_fails
+            if self.delete_fails is not None:
+                return self.delete_fails
             doc_id = path.rsplit("/", 1)[1]
             self.deleted.append(doc_id)
             self.docs = [d for d in self.docs if d["id"] != doc_id]
@@ -434,6 +440,27 @@ async def test_same_title_with_other_content_is_reported() -> None:
         with pytest.raises(StackError) as caught:
             await client.prepare(DEFAULT_SAMPLES)
     message = str(caught.value)
-    assert KETTLE in message and "differs" in message and "delete" in message
+    assert KETTLE in message and "differs" in message
+    assert "Delete the old one" in message and "deleted again" in message
     assert len(api.deleted) == 1
     assert len([d for d in api.docs if d["title"] == KETTLE]) == 1
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [httpx.Response(500, json={"detail": "boom"}), httpx.ConnectError("refused")],
+    ids=["http-500", "transport-error"],
+)
+async def test_failed_delete_of_the_new_copy_is_not_claimed_as_done(
+    failure: httpx.Response | Exception,
+) -> None:
+    api = FakeApi((KETTLE, "ready"), (GARDEN, "ready"))
+    api.edited.add(KETTLE)
+    api.delete_fails = failure
+    async with api.client() as client:
+        with pytest.raises(StackError) as caught:
+            await client.prepare(DEFAULT_SAMPLES)
+    message = str(caught.value)
+    assert "Delete the old one" in message
+    assert "deleted again" not in message
+    assert "Could not delete the copy just uploaded" in message
