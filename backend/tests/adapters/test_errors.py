@@ -14,3 +14,8 @@ def test_scrub_hides_plain_password() -> None:
 def test_scrub_without_secret_is_unchanged() -> None:
     assert scrub("boom", None) == "boom"
     assert scrub("boom", "") == "boom"
+
+
+def test_scrub_replaces_the_longest_encoded_form_first() -> None:
+    # "100%" encodes to "100%25"; replacing the raw form first would leave "25" behind.
+    assert scrub("url 100%25 and 100%", "100%") == "url *** and ***"

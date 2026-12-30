@@ -131,7 +131,7 @@ class EvalClient:
             )
             raise StackError(
                 f"{name} is already in the stack, but its stored copy differs from the sample "
-                f"(it was edited or replaced). Delete the old one, or point --base-url at a "
+                "(it was edited or replaced). Delete the old one, or point --base-url at a "
                 f"fresh stack. {tail}"
             )
 
@@ -155,7 +155,13 @@ class EvalClient:
                     )
             now = time.monotonic()
             stuck: list[str] = []
-            for doc in samples:
+            if any(d["status"] == "processing" for d in samples):
+                # The worker is busy (prefetch 1): the others wait their turn, nothing is stuck.
+                queued_since.clear()
+                samples_to_check: list[dict[str, Any]] = []
+            else:
+                samples_to_check = samples
+            for doc in samples_to_check:
                 if doc["status"] == "queued" and not doc.get("attempts"):
                     if now - queued_since.setdefault(doc["title"], now) >= self._queued_limit:
                         stuck.append(doc["title"])

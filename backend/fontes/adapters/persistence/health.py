@@ -1,7 +1,7 @@
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from fontes.adapters.errors import scrub
+from fontes.adapters.errors import HealthCheckFailed, scrub
 
 
 class PostgresHealthCheck:
@@ -16,4 +16,6 @@ class PostgresHealthCheck:
                 await conn.execute(text("SELECT 1"))
         except Exception as exc:
             detail = scrub(str(exc), self._engine.url.password)
-            raise RuntimeError(f"database unavailable: {type(exc).__name__}: {detail}") from None
+            raise HealthCheckFailed(
+                f"database unavailable: {type(exc).__name__}: {detail}", type(exc).__name__
+            ) from None

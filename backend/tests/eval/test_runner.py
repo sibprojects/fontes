@@ -1,6 +1,8 @@
+import asyncio
 import io
 import json
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from uuid import uuid4
 
@@ -47,7 +49,8 @@ class FakeApi:
 
     def __init__(self, *docs: tuple[str, str]) -> None:
         self.docs: list[dict[str, Any]] = [
-            {"id": str(uuid4()), "title": t, "status": s, "error": None} for t, s in docs
+            {"id": str(uuid4()), "title": t, "status": s, "error": None, "attempts": 0}
+            for t, s in docs
         ]
         self.answers: dict[str, httpx.Response] = {}
         self.uploads: list[str] = []
@@ -64,6 +67,8 @@ class FakeApi:
         self.deleted: list[str] = []
         # When set, DELETE /documents/{id} fails: a response, or an exception to raise.
         self.delete_fails: httpx.Response | Exception | None = None
+        # A live worker takes the next queued document once none is processing (prefetch 1).
+        self.worker_alive = True
 
     def answer(self, question: str, body: str, provider: str = "ollama") -> None:
         self.answers[question] = httpx.Response(200, text=body)
@@ -82,9 +87,15 @@ class FakeApi:
                 if doc["status"] == "processing" and doc.get("polls", 0) >= self.processing_polls:
                     doc["status"] = "ready"
                 doc["polls"] = doc.get("polls", 0) + 1
-            return httpx.Response(
-                200, json=[{k: d[k] for k in ("id", "title", "status", "error")} for d in self.docs]
-            )
+            queued = [d for d in self.docs if d["status"] == "queued"]
+            if (
+                self.worker_alive
+                and queued
+                and not any(d["status"] == "processing" for d in self.docs)
+            ):
+                queued[0]["status"] = "processing"
+            keys = ("id", "title", "status", "error", "attempts")
+            return httpx.Response(200, json=[{k: d[k] for k in keys} for d in self.docs])
         if request.method == "POST" and path == "/documents":
             title = request.content.split(b'filename="', 1)[1].split(b'"', 1)[0].decode()
             self.uploads.append(title)
@@ -92,7 +103,13 @@ class FakeApi:
             if known and title not in self.edited:
                 return httpx.Response(200, json={"id": known[0]["id"]})
             self.docs.append(
-                {"id": str(uuid4()), "title": title, "status": "processing", "error": None}
+                {
+                    "id": str(uuid4()),
+                    "title": title,
+                    "status": "processing",
+                    "error": None,
+                    "attempts": 0,
+                }
             )
             return httpx.Response(201, json={"id": self.docs[-1]["id"]})
         if request.method == "DELETE" and path.startswith("/documents/"):
@@ -365,8 +382,9 @@ async def test_a_follow_up_to_a_failed_case_is_an_error() -> None:
 class InterruptingClient:
     """An EvalClient stand-in that is interrupted (Ctrl+C) on its `at`-th question."""
 
-    def __init__(self, at: int) -> None:
+    def __init__(self, at: int, exc: type[BaseException] = KeyboardInterrupt) -> None:
         self.at = at
+        self.exc = exc
         self.asked = 0
 
     async def __aenter__(self) -> "InterruptingClient":
@@ -381,15 +399,16 @@ class InterruptingClient:
     async def ask(self, question: str, follow_up_of: str | None = None) -> Any:
         self.asked += 1
         if self.asked == self.at:
-            raise KeyboardInterrupt
+            raise self.exc
         return Outcome("Nothing.", "not_found", (), None, 0.1, f"q{self.asked}"), "ollama", "m"
 
 
 @pytest.mark.parametrize("at", [1, 2])
+@pytest.mark.parametrize("exc", [KeyboardInterrupt, asyncio.CancelledError])
 def test_interrupt_writes_partial_report(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, at: int
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, at: int, exc: type[BaseException]
 ) -> None:
-    monkeypatch.setattr(cli, "EvalClient", lambda base_url, **_: InterruptingClient(at))
+    monkeypatch.setattr(cli, "EvalClient", lambda base_url, **_: InterruptingClient(at, exc))
     out = tmp_path / "r.json"
     assert cli.main(["--out", str(out)]) == 130
     report = json.loads(out.read_text(encoding="utf-8"))
@@ -415,8 +434,7 @@ def test_main_prints_on_a_cp1251_console(monkeypatch: pytest.MonkeyPatch, tmp_pa
 
 async def test_sample_stuck_in_queued_names_the_worker() -> None:
     api = FakeApi((KETTLE, "ready"), (GARDEN, "queued"))
-    for doc in api.docs:
-        doc["attempts"] = 0
+    api.worker_alive = False
     api.processing_polls = 10**6
     async with api.client(queued_limit=0.05) as client:
         with pytest.raises(StackError) as caught:
@@ -464,3 +482,53 @@ async def test_failed_delete_of_the_new_copy_is_not_claimed_as_done(
     assert "Delete the old one" in message
     assert "deleted again" not in message
     assert "Could not delete the copy just uploaded" in message
+
+
+async def test_a_queued_sample_behind_a_busy_worker_is_not_blamed() -> None:
+    # Prefetch 1: GARDEN waits (attempts 0) while KETTLE is processing (a slow first model load).
+    api = FakeApi((KETTLE, "processing"), (GARDEN, "queued"))
+    api.processing_polls = 5
+    async with api.client(queued_limit=0.0) as client:
+        await client.prepare(DEFAULT_SAMPLES)
+    assert all(d["status"] == "ready" for d in api.docs)
+
+
+async def test_a_retried_queued_sample_is_not_blamed_on_the_worker() -> None:
+    api = FakeApi((KETTLE, "ready"), (GARDEN, "queued"))
+    api.docs[1]["attempts"] = 1
+    api.worker_alive = False
+    async with api.client(queued_limit=0.0, ready_timeout=0.05) as client:
+        with pytest.raises(StackError, match="not ready after"):
+            await client.prepare(DEFAULT_SAMPLES)
+
+
+async def test_going_back_to_queued_restarts_the_stuck_timer(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clock = [0.0]
+    monkeypatch.setattr("fontes.eval.runner.time", SimpleNamespace(monotonic=lambda: clock[0]))
+    script = ["queued", "queued", "processing", "queued", "queued", "queued"]
+    polls: list[int] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET":
+            clock[0] += 10
+            polls.append(1)
+            status = script[min(len(polls), len(script)) - 1]
+            doc = {"id": "1", "title": KETTLE, "status": status, "error": None, "attempts": 0}
+            return httpx.Response(200, json=[doc])
+        return httpx.Response(200, json={"id": "1"})
+
+    client = EvalClient(
+        "http://fontes.test",
+        transport=httpx.MockTransport(handle),
+        poll_seconds=0,
+        queued_limit=15.0,
+        ready_timeout=10**9,
+    )
+    async with client:
+        with pytest.raises(StackError, match="still queued"):
+            await client.prepare(DEFAULT_SAMPLES)
+    # Poll 1 is the stack check. Queued from 20 s, processing at 30 s, queued again from 40 s:
+    # blamed at 60 s (20 s after the restart); without the restart it would be 40 s.
+    assert len(polls) == 6

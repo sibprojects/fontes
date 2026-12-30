@@ -1,6 +1,6 @@
 from yarl import URL
 
-from fontes.adapters.errors import scrub
+from fontes.adapters.errors import HealthCheckFailed, scrub
 from fontes.adapters.messaging.connection import AmqpConnection
 
 
@@ -18,7 +18,9 @@ class RabbitMQHealthCheck:
             if not connection.connected.is_set():
                 raise ConnectionError("connection lost, reconnecting")
         except TimeoutError:
-            raise RuntimeError("rabbitmq unavailable: connect timed out") from None
+            raise HealthCheckFailed("rabbitmq unavailable: connect timed out", "timeout") from None
         except Exception as exc:
             detail = scrub(str(exc), URL(self._connection.url).password)
-            raise RuntimeError(f"rabbitmq unavailable: {type(exc).__name__}: {detail}") from None
+            raise HealthCheckFailed(
+                f"rabbitmq unavailable: {type(exc).__name__}: {detail}", type(exc).__name__
+            ) from None

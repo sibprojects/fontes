@@ -54,7 +54,7 @@ def build_app(
     prune: Callable[[], Awaitable[int]] | None = None,
 ) -> FastAPI:
     engine = create_async_engine(settings.database_url, pool_pre_ping=True)
-    # Half the health budget, so a hung broker reports "connect timed out", not a bare timeout.
+    # Half the health budget, so a hung broker is reported as "timeout" with a clear logged message.
     amqp = AmqpConnection(settings.rabbitmq_url, connect_timeout=settings.health_check_timeout / 2)
     # Only clients built here are ours to close; passed-in ones belong to the caller.
     own_embedder: OllamaEmbedder | None = None

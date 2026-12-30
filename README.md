@@ -74,6 +74,8 @@ services:
       - "28080:80"
 ```
 
+The `!override` tag needs Docker Compose 2.24.4 or later.
+
 Database migrations run automatically: the one-shot `migrate` service applies them before `api` and `worker` start.
 
 ## Screenshots
@@ -287,7 +289,7 @@ cd backend
 uv run python -m fontes.eval          # --base-url http://127.0.0.1:8000 by default
 ```
 
-It uploads any missing sample and waits until it is `ready`. It refuses to run on a stack that holds any other document, because that would change what retrieval finds. Its questions land in the history like any other. It prints a summary and writes every answer to `eval/results/<time>.json`, which is git-ignored.
+It uploads every sample (the API recognises copies it already holds, so an edited sample is detected and reported) and waits until each is `ready`; if nothing is being processed and a sample stays `queued` for 60 s, it stops with an error naming the worker. It refuses to run on a stack that holds any other document, because that would change what retrieval finds. Its questions land in the history like any other. It prints a summary and writes every answer to `eval/results/<time>.json`, which is git-ignored. Ctrl+C writes a partial report (`"interrupted": true`) and exits with code 130.
 
 Each answerable question is checked for:
 - **found**: the answer is not `not_found`;

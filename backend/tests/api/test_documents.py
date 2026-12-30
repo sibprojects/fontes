@@ -129,7 +129,15 @@ async def test_app_takes_the_upload_limit_from_the_service() -> None:
     )
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         r = await client.post("/documents", files=pdf(b"x" * 20))
+        # Past the limit plus multipart slack the body size middleware answers, not the service.
+        big = await client.post("/documents", files=pdf(b"x" * (10 + MULTIPART_OVERHEAD_BYTES + 1)))
     assert r.status_code == 413
+    assert r.json()["detail"] == "The file exceeds the 10-byte limit"
+    assert big.status_code == 413
+    assert (
+        big.json()["detail"]
+        == f"The request exceeds the {10 + MULTIPART_OVERHEAD_BYTES}-byte limit"
+    )
 
 
 async def test_upload_unsupported_returns_415(c: AsyncClient) -> None:

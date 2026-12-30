@@ -131,6 +131,29 @@ describe('HistorySidebar', () => {
         vi.useRealTimers()
       }
     })
+
+    it('waits for the tab when it is hidden by the time the retry timer fires', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true })
+      try {
+        setVisibility('visible')
+        list.mockRejectedValueOnce(new ApiError(502, 'HTTP 502')).mockResolvedValue([questions[0]])
+        render(<HistorySidebar refreshKey={0} selectedId={null} onSelect={() => {}} />)
+        expect(await screen.findByRole('alert')).toHaveTextContent('HTTP 502')
+
+        setVisibility('hidden')
+        await act(() => vi.advanceTimersByTimeAsync(HISTORY_RETRY_MS))
+        expect(list).toHaveBeenCalledTimes(1)
+
+        setVisibility('visible')
+        await act(async () => {
+          document.dispatchEvent(new Event('visibilitychange'))
+        })
+        expect(await screen.findByText('Newest question?')).toBeInTheDocument()
+        expect(list).toHaveBeenCalledTimes(2)
+      } finally {
+        vi.useRealTimers()
+      }
+    })
   })
 
   it('shows a failed fetch', async () => {

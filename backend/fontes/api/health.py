@@ -19,7 +19,7 @@ async def _run(check: HealthCheck, limit: float) -> str:
         return "timeout"
     except Exception as exc:
         logger.warning("Health check %s failed: %s", check.name, exc)
-        return type(exc).__name__
+        return str(getattr(exc, "kind", type(exc).__name__))
     return "ok"
 
 
