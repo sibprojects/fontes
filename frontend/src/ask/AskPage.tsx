@@ -41,6 +41,14 @@ export function AskPage({ historyId = null, historyLoad = 0, onAsk, onAnswered, 
   const [view, setView] = useState<View>({ kind: 'idle' })
   // The stored question the next one follows up on, shown as a chip above the box.
   const [followUp, setFollowUp] = useState<{ id: string; question: string } | null>(null)
+  // Opening a history entry drops the chip at once, not when the entry has loaded: until then
+  // a send would follow up on the wrong question. Adjusted during render, not in an effect.
+  const loadKey = `${historyId}:${historyLoad}`
+  const [prevLoadKey, setPrevLoadKey] = useState(loadKey)
+  if (prevLoadKey !== loadKey) {
+    setPrevLoadKey(loadKey)
+    if (historyId) setFollowUp(null)
+  }
   const controller = useRef<AbortController | null>(null)
   const box = useRef<HTMLTextAreaElement | null>(null)
 
@@ -55,8 +63,6 @@ export function AskPage({ historyId = null, historyLoad = 0, onAsk, onAnswered, 
     getQuestion(historyId).then(
       (answer) => {
         if (!current) return
-        // A chip from the previous answer would attach to the wrong question.
-        setFollowUp(null)
         setView({
           kind: 'answered',
           question: answer.question,
@@ -80,11 +86,7 @@ export function AskPage({ historyId = null, historyLoad = 0, onAsk, onAnswered, 
           () => {},
         )
       },
-      (e: unknown) => {
-        if (!current) return
-        setFollowUp(null)
-        setView({ kind: 'failed', question: '', detail: errorText(e) })
-      },
+      (e: unknown) => current && setView({ kind: 'failed', question: '', detail: errorText(e) }),
     )
     return () => {
       current = false

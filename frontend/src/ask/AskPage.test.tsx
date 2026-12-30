@@ -258,6 +258,20 @@ describe('AskPage', () => {
       expect(screen.queryByText(/Following up on:/)).not.toBeInTheDocument()
     })
 
+    it('drops the follow-up chip at once while a history entry is still loading', async () => {
+      vi.mocked(ask).mockImplementation(events({ type: 'verdict', verdict }))
+      vi.mocked(getQuestion).mockReturnValue(new Promise(() => {}))
+      const { rerender } = render(<AskPage />)
+      const user = await askQuestion('Oolong?')
+      await user.click(await screen.findByRole('button', { name: 'Follow up' }))
+      expect(screen.getByText('Following up on: Oolong?')).toBeInTheDocument()
+      rerender(<AskPage historyId="q9" historyLoad={1} />)
+      expect(screen.queryByText(/Following up on:/)).not.toBeInTheDocument()
+      // Not sent as a follow-up of the wrong question either.
+      await user.click(screen.getByRole('button', { name: 'Ask' }))
+      expect(ask).toHaveBeenLastCalledWith('Oolong?', expect.any(AbortSignal), undefined)
+    })
+
     it('the chip can be cancelled', async () => {
       vi.mocked(ask).mockImplementation(events({ type: 'verdict', verdict }))
       render(<AskPage />)
