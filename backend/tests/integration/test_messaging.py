@@ -86,12 +86,30 @@ async def _count(connection: AmqpConnection, queue: str) -> int:
 async def _no_give_back(document_id: UUID) -> None: ...
 
 
+def _never(exc: BaseException) -> bool:
+    return False
+
+
 def _consumer(
-    connection: AmqpConnection, topology: Topology, handler: ScriptedHandler, max_crashes: int = 3
+    connection: AmqpConnection,
+    topology: Topology,
+    handler: ScriptedHandler,
+    max_crashes: int = 3,
+    transient: Callable[[BaseException], bool] = _never,
 ) -> IngestConsumer:
     return IngestConsumer(
-        connection, topology, handler, max_crashes=max_crashes, prefetch=1, give_back=_no_give_back
+        connection,
+        topology,
+        handler,
+        max_crashes=max_crashes,
+        prefetch=1,
+        give_back=_no_give_back,
+        transient=transient,
     )
+
+
+def _db_down(exc: BaseException) -> bool:
+    return isinstance(exc, ConnectionRefusedError)
 
 
 async def test_declare_is_idempotent(amqp: tuple[AmqpConnection, Topology]) -> None:
@@ -214,6 +232,75 @@ async def test_handler_crash_is_retried_then_dead_lettered(
         await consumer.stop(1.0)
     assert len(handler.calls) == 3
     assert message.headers["x-fontes-error"] == "RuntimeError: db down"
+
+
+async def test_transient_crash_never_dead_letters(
+    amqp: tuple[AmqpConnection, Topology], caplog: pytest.LogCaptureFixture
+) -> None:
+    connection, topology = amqp
+    handler = ScriptedHandler(*[ConnectionRefusedError("db")] * 10, ACK)
+    consumer = _consumer(connection, topology, handler, max_crashes=2, transient=_db_down)
+    await consumer.start()
+    try:
+        with caplog.at_level(logging.INFO, logger="fontes.adapters.messaging.consumer"):
+            await AmqpPublisher(connection, topology).publish_ingest(uuid4())
+            await eventually(lambda: len(handler.calls) == 11)
+            await eventually(
+                lambda: any("reachable again" in r.getMessage() for r in caplog.records)
+            )
+    finally:
+        await consumer.stop(1.0)
+    assert len(handler.calls) == 11
+    assert await _count(connection, topology.dlq) == 0
+    assert await _count(connection, topology.retry) == 0
+    assert await _count(connection, topology.main) == 0
+    warnings = [r for r in caplog.records if r.levelno == logging.WARNING]
+    assert len(warnings) == 1
+    assert "database" in warnings[0].getMessage().lower()
+    infos = [r for r in caplog.records if r.levelno == logging.INFO]
+    assert len(infos) == 1
+    assert "Database reachable again" in infos[0].getMessage()
+
+
+async def test_transient_crash_keeps_the_crash_header(
+    amqp: tuple[AmqpConnection, Topology], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    connection, topology = amqp
+    seen: list[Any] = []
+    real_ack = aio_pika.IncomingMessage.ack
+
+    async def spy_ack(self: Any, multiple: bool = False) -> None:
+        seen.append(self.headers.get("x-fontes-crashes"))
+        await real_ack(self, multiple=multiple)
+
+    monkeypatch.setattr(aio_pika.IncomingMessage, "ack", spy_ack)
+    handler = ScriptedHandler(RuntimeError("bug"), ConnectionRefusedError("db"), ACK)
+    consumer = _consumer(connection, topology, handler, max_crashes=3, transient=_db_down)
+    await consumer.start()
+    try:
+        await AmqpPublisher(connection, topology).publish_ingest(uuid4())
+        await eventually(lambda: len(handler.calls) == 3)
+        await eventually(lambda: len(seen) == 3)
+    finally:
+        await consumer.stop(1.0)
+    # Deliveries: original (no header), after the real crash (1), after the transient one (still 1).
+    assert seen == [None, 1, 1]
+
+
+async def test_non_transient_crash_still_dead_letters(
+    amqp: tuple[AmqpConnection, Topology],
+) -> None:
+    connection, topology = amqp
+    handler = ScriptedHandler(RuntimeError("bug"))
+    consumer = _consumer(connection, topology, handler, max_crashes=2, transient=_db_down)
+    await consumer.start()
+    try:
+        await AmqpPublisher(connection, topology).publish_ingest(uuid4())
+        message = await _get(connection, topology.dlq)
+    finally:
+        await consumer.stop(1.0)
+    assert len(handler.calls) == 3
+    assert message.headers["x-fontes-error"] == "RuntimeError: bug"
 
 
 async def test_unacked_message_is_redelivered_after_its_channel_closes(

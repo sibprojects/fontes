@@ -6,8 +6,9 @@ import time
 from httpx import ASGITransport, AsyncClient
 
 from fontes.adapters.llm.claude import ClaudeLLM
+from fontes.adapters.persistence.errors import database_unavailable
 from fontes.config import Settings
-from fontes.container import build_app, build_llm
+from fontes.container import build_app, build_llm, build_worker
 from tests.fakes import FakeEmbedder, FakeLLM
 
 # 10.255.255.1 is a non-routable address: packets are silently dropped, so connects hang.
@@ -85,3 +86,8 @@ async def test_build_llm_picks_the_provider() -> None:
     finally:
         await ollama.aclose()
         await claude.aclose()
+
+
+async def test_worker_treats_an_unreachable_database_as_transient() -> None:
+    worker = build_worker(BLACK_HOLE, embedder=FakeEmbedder())
+    assert worker._consumer._transient is database_unavailable  # type: ignore[attr-defined]

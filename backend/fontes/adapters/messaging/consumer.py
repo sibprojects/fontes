@@ -28,11 +28,17 @@ class _InFlight:
     cut: bool = False
 
 
+def _never(exc: BaseException) -> bool:
+    return False
+
+
 class IngestConsumer:
     """Feeds the main queue to `handle` and carries out its decision.
 
     Retry and dead-letter are republished copies (with the error in a header), acked only
     after the broker confirms the copy. If the copy fails, the original goes back to the queue.
+    A crash that `transient` recognises (the database is unreachable) goes to the retry queue
+    without counting against `max_crashes`.
     """
 
     def __init__(
@@ -43,6 +49,7 @@ class IngestConsumer:
         max_crashes: int,
         prefetch: int,
         give_back: Callable[[UUID], Awaitable[None]],
+        transient: Callable[[BaseException], bool] = _never,
     ) -> None:
         self._connection = connection
         self._topology = topology
@@ -50,6 +57,8 @@ class IngestConsumer:
         self._max_crashes = max_crashes
         self._prefetch = prefetch
         self._give_back = give_back
+        self._transient = transient
+        self._database_down = False
         self._inflight: set[_InFlight] = set()
         self._channel: AbstractRobustChannel | None = None
         self._queue: AbstractQueue | None = None
@@ -136,12 +145,25 @@ class IngestConsumer:
                 return  # `stop` gives the attempt back and requeues the message
             raise
         except Exception as exc:
+            if self._transient(exc):
+                if not self._database_down:
+                    self._database_down = True
+                    log.warning(
+                        "Database unreachable; documents wait in %s until it is back: %s",
+                        self._topology.retry,
+                        exc,
+                    )
+                await self._forward(message, self._topology.retry, f"{type(exc).__name__}: {exc}")
+                return
             crashes = _int_header(message, CRASHES_HEADER) + 1
             log.exception("Handler crashed on %s (crash %d)", document_id, crashes)
             target = self._topology.retry if crashes <= self._max_crashes else self._topology.dlq
             await self._forward(message, target, f"{type(exc).__name__}: {exc}", crashes)
             return
 
+        if self._database_down:
+            self._database_down = False
+            log.info("Database reachable again")
         if result.outcome == IngestOutcome.ACK:
             await message.ack()
         elif result.outcome == IngestOutcome.RETRY:

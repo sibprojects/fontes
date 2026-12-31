@@ -24,6 +24,7 @@ from fontes.adapters.messaging.publisher import AmqpPublisher
 from fontes.adapters.messaging.topology import Topology
 from fontes.adapters.persistence.chunks import SqlChunkRepository
 from fontes.adapters.persistence.documents import SqlDocumentRepository
+from fontes.adapters.persistence.errors import database_unavailable
 from fontes.adapters.persistence.health import PostgresHealthCheck
 from fontes.adapters.persistence.questions import SqlQuestionRepository
 from fontes.adapters.persistence.quota import SqlDailyQuota
@@ -178,6 +179,7 @@ def build_worker(
         max_crashes=settings.ingest_max_attempts,
         prefetch=settings.worker_prefetch,
         give_back=service.return_attempt,
+        transient=database_unavailable,
     )
 
     async def close() -> None:
