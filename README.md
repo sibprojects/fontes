@@ -219,7 +219,7 @@ It is kept deliberately plain, because the frontend is not the point of the proj
 
 Adding a document saves it as `queued` and publishes `{"document_id": "..."}` to RabbitMQ. The `worker` service consumes it, marks the document `processing`, processes it and marks it `ready`. The Postgres row is the source of truth for status; RabbitMQ only carries the work.
 
-Processing means: extract the text, split it into chunks of up to about 1500 characters (with a 200-character overlap), embed each chunk with Ollama, and store the chunks and their vectors in Postgres (pgvector). A rerun replaces a document's chunks, so a retry never leaves duplicates. A document whose processing hits an unreachable database waits in the retry queue until Postgres is back, without using up its crash allowance. A `failed` document can be retried by hand with `POST /documents/{id}/retry`: it goes back to `queued` with its attempts reset and is published again.
+Processing means: extract the text, split it into chunks of up to about 1500 characters (with a 200-character overlap), embed each chunk with Ollama, and store the chunks and their vectors in Postgres (pgvector). A rerun replaces a document's chunks, so a retry never leaves duplicates. A document whose processing hits an unreachable database waits in the retry queue until Postgres is back, without using up its crash allowance (an attempt already under way still counts). A `failed` document can be retried by hand with `POST /documents/{id}/retry`: it goes back to `queued` with its attempts reset and is published again.
 
 | Format | How a chunk is cited |
 |---|---|
